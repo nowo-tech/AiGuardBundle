@@ -101,17 +101,30 @@ final readonly class RequestClassifier
                 return $this->verdict(VerdictClass::VerifiedBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id, 'IP_RANGE:' . $entry->id], $snapshot, $now);
             }
         }
-        $entry   = $entries[0];
-        $ranges  = $snapshot->rangesOf($entry->id);
-        $fetched = $snapshot->rangesFetchedAt($entry->id);
-        if (!$ranges instanceof IpRangeSet || !$fetched instanceof DateTimeImmutable) {
-            return $this->verdict(VerdictClass::DeclaredBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id], $snapshot, $now);
+        // Judge the first matched entry with fresh ranges, so an extra token without ranges cannot hide a spoof
+        // (audit ZMG-L2); without one, the first entry with any ranges, then the first entry.
+        $entry = null;
+        $stale = null;
+        foreach ($entries as $candidate) {
+            $fetched = $snapshot->rangesFetchedAt($candidate->id);
+            if (!$snapshot->rangesOf($candidate->id) instanceof IpRangeSet || !$fetched instanceof DateTimeImmutable) {
+                continue;
+            }
+            if ($now->getTimestamp() - $fetched->getTimestamp() <= $this->maxAgeSeconds) {
+                $entry = $candidate;
+
+                break;
+            }
+            $stale ??= $candidate;
+        }
+        if (!$entry instanceof CatalogEntry) {
+            $entry    = $stale ?? $entries[0];
+            $evidence = $stale instanceof CatalogEntry ? ['UA_TOKEN:' . $entry->id, 'RANGES_STALE:' . $entry->id] : ['UA_TOKEN:' . $entry->id];
+
+            return $this->verdict(VerdictClass::DeclaredBot, $entry, Confidence::certain(), $evidence, $snapshot, $now);
         }
         if ($facts->clientIp === '') {
             return $this->verdict(VerdictClass::DeclaredBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id, 'IP_UNKNOWN'], $snapshot, $now);
-        }
-        if ($now->getTimestamp() - $fetched->getTimestamp() > $this->maxAgeSeconds) {
-            return $this->verdict(VerdictClass::DeclaredBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id, 'RANGES_STALE:' . $entry->id], $snapshot, $now);
         }
 
         return $this->verdict(VerdictClass::SpoofedBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id, 'IP_OUTSIDE_PUBLISHED:' . $entry->id], $snapshot, $now);

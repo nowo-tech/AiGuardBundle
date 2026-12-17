@@ -47,7 +47,7 @@ commands (outbound HTTPS downloads), the DBAL stores and the console. No HTTP en
 | Huge or slow feed | memory or time exhaustion in the sync | 1 MiB streaming cap, 10 s timeout, 50 000-prefix cap, JSON depth 8 |
 | SSRF through a configured feed URL | requests to internal hosts | OutboundUrlGuard (private / reserved ranges refused, DNS pinned) and the host allowlist |
 | Catastrophic regex in a User-Agent | CPU exhaustion | one compiled alternation of literal tokens with word boundaries; no user-supplied pattern at request time |
-| Blocking real users on weak evidence | availability | evidence alone never blocks by default; authenticated users never blocked on evidence; observe mode default |
+| Blocking real users on weak evidence | availability | evidence alone never blocks (`allow_evidence_block` and `authenticated` conditions refused until 0.4); observe mode default |
 | Guard error | outage | fail open with an error log (fail closed only when the zone opts in) |
 | Cached 403 served to humans | availability | `Cache-Control: no-store, private` |
 | Linking stored rows to people | privacy | prefix hash with a monthly key, no address, see [PRIVACY.md](PRIVACY.md) |
@@ -63,7 +63,15 @@ tenant overrides are evaluated only for non-spoofed verdicts. Ranges older than 
 ### Client address
 
 The bundle never reads forwarding headers itself. Configure `framework.trusted_proxies`; the listener warns once per
-process when `X-Forwarded-For` is present and no trusted proxy is configured.
+process when `X-Forwarded-For` is present and no trusted proxy is configured. IPv4-mapped IPv6 addresses
+(`::ffff:a.b.c.d`) are unmapped before any range check or hashing.
+
+### Paths and hosts
+
+Zone and exempt patterns see the percent-decoded path the router matches, so an encoded spelling (`/%6Bb/x`) cannot
+reach a controller outside its zone. `route_globs` and `#[AiGuardZone]` follow the matched route and are the safer
+choice. Host-matched zones need `framework.trusted_hosts`. Shared caches in front of the application bypass the guard
+for cached responses.
 
 ### Outbound downloads
 
@@ -75,13 +83,17 @@ every download.
 ### Feed poisoning
 
 `RangesParser` (strict JSON, depth 8, at most 50 000 prefixes, valid CIDR only) and `PlausibilityGate` (not empty, no
-network broader than /8 or /16, prefix count change within `max_change_ratio`). A refused feed keeps the previous
-accepted ranges and is reported as `degraded`.
+network broader than /8 or /16, prefix count and covered address space change within `max_change_ratio`, a first
+downloaded feed covering at most a /6 of IPv4 or a /32 of IPv6; a manual import lifts only the first-feed cap). A
+refused feed keeps the previous accepted ranges and is reported as `degraded`.
 
 ### Failure behaviour
 
 Every exception inside the guard is caught: the request is allowed and an error is logged (`fail_open`), unless the
-zone is enforcing with `fail_closed: true` (`AIG_002`). Writing a decision after the response never affects it.
+zone is enforcing with `fail_closed: true` (`AIG_002`). When the runtime settings provider fails, the configured
+values apply (zones, modes and `fail_closed` stay in force). A throwing event listener or a record that cannot be
+built is logged and never changes the decision. Writing a decision after the response never affects it. A runtime
+settings provider backed by a database must audit its own changes: the bundle trusts what it returns.
 
 ### Exact identifiers
 

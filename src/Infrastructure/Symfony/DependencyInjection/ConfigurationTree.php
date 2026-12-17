@@ -32,6 +32,9 @@ final class ConfigurationTree
     /** Actions refused in this version, with the version that adds them. */
     public const LATER_ACTIONS = ['challenge' => '0.2', 'throttle' => '0.4', 'flag' => '0.4'];
 
+    /** Release of the identity stage (`authenticated` conditions, `allow_evidence_block`). */
+    public const IDENTITY_STAGE = '0.4';
+
     /**
      * Defines the tree under the root node.
      */
@@ -90,7 +93,16 @@ final class ConfigurationTree
                         ->enumNode('default_action')->values(Action::SUPPORTED)->defaultValue('allow')->end()
                         ->enumNode('response')->info('Blocked response: auto (JSON when preferred), html or json.')->values(['auto', 'html', 'json'])->defaultValue('auto')->end()
                         ->booleanNode('fail_closed')->info('Env-only. Block when classification fails (enforce only).')->defaultFalse()->end()
-                        ->booleanNode('allow_evidence_block')->info('Env-only. Let evidence alone block (risky).')->defaultFalse()->end()
+                        ->booleanNode('allow_evidence_block')
+                            ->info('Refused until the identity stage (0.4): evidence alone never blocks at the edge.')
+                            ->defaultFalse()
+                            ->validate()
+                                ->ifTrue(static fn (mixed $value): bool => $value === true)
+                                ->then(static function (): never {
+                                    throw new InvalidArgumentException(sprintf('allow_evidence_block is available from AiGuardBundle %s (identity stage): the edge stage cannot tell signed-in users apart, so evidence alone never blocks.', self::IDENTITY_STAGE));
+                                })
+                            ->end()
+                        ->end()
                         ->arrayNode('tenant_overridable')
                             ->info('Actions a tenant override may choose.')
                             ->enumPrototype()->values(Action::SUPPORTED)->end()
@@ -164,7 +176,16 @@ final class ConfigurationTree
         }
         $when
             ->booleanNode('verified')->defaultNull()->end()
-            ->booleanNode('authenticated')->defaultNull()->end();
+            ->booleanNode('authenticated')
+                ->info('Refused until the identity stage (0.4): the edge runs before the firewall and cannot see the principal.')
+                ->defaultNull()
+                ->validate()
+                    ->ifTrue(static fn (mixed $value): bool => $value !== null)
+                    ->then(static function (): never {
+                        throw new InvalidArgumentException(sprintf('The rule condition "authenticated" is available from AiGuardBundle %s (identity stage): the edge stage runs before the firewall and cannot see the user.', self::IDENTITY_STAGE));
+                    })
+                ->end()
+            ->end();
     }
 
     /**

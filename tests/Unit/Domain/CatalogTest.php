@@ -69,6 +69,29 @@ final class CatalogTest extends TestCase
     }
 
     #[Test]
+    public function ipv4MappedAddressesAreUnmapped(): void
+    {
+        self::assertSame('192.0.2.10', Cidr::unmap('::ffff:192.0.2.10'));
+        self::assertSame('192.0.2.10', Cidr::unmap('::FFFF:c000:020a'));
+        self::assertSame('192.0.2.10', Cidr::unmap('192.0.2.10'));
+        self::assertSame('2001:db8::1', Cidr::unmap('2001:db8::1'));
+        self::assertSame('::1', Cidr::unmap('::1'));
+        self::assertSame('nope:', Cidr::unmap('nope:'));
+        self::assertSame('192.0.2.0/24', Cidr::prefixOf('::ffff:192.0.2.200'));
+        self::assertTrue(IpRangeSet::fromStrings(['192.0.2.0/24'])->contains('::ffff:192.0.2.1'));
+        self::assertFalse(IpRangeSet::fromStrings(['192.0.2.0/24'])->contains('::ffff:198.51.100.1'));
+    }
+
+    #[Test]
+    public function addressSpaceCountsMergedAddresses(): void
+    {
+        $set = IpRangeSet::fromStrings(['10.0.0.0/24', '10.0.0.0/25', '10.0.1.0/24', '2001:db8::/126']);
+        self::assertSame(512.0, $set->addressSpace(false));
+        self::assertSame(4.0, $set->addressSpace(true));
+        self::assertSame(0.0, (new IpRangeSet([]))->addressSpace(true));
+    }
+
+    #[Test]
     public function rangeSetsMergeAndSearch(): void
     {
         $set = IpRangeSet::fromStrings(['10.0.0.0/24', '10.0.1.0/24', '10.0.0.128/25', '10.0.5.0/24', '172.16.0.0/12', '2001:db8::/32', '10.0.0.0/23']);

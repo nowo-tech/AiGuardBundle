@@ -7,6 +7,7 @@ namespace Nowo\AiGuardBundle\Application;
 use Nowo\AiGuardBundle\Domain\Event\AiPolicyEnforced;
 use Nowo\AiGuardBundle\Domain\Event\AiTrafficClassified;
 use Nowo\AiGuardBundle\Domain\Model\Action;
+use Nowo\AiGuardBundle\Domain\Model\AiGuardSettings;
 use Nowo\AiGuardBundle\Domain\Model\Band;
 use Nowo\AiGuardBundle\Domain\Model\Confidence;
 use Nowo\AiGuardBundle\Domain\Model\Decision;
@@ -57,6 +58,7 @@ final readonly class GuardRequest
         private EventDispatcherInterface $events,
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
+        private AiGuardSettings $fallback = new AiGuardSettings(),
     ) {
     }
 
@@ -67,7 +69,13 @@ final readonly class GuardRequest
      */
     public function guard(RequestFacts $facts, bool $simulate = false): ?GuardOutcome
     {
-        $settings = $this->config->settings();
+        try {
+            $settings = $this->config->settings();
+        } catch (Throwable $exception) {
+            // The configured values keep zones, modes and fail_closed in force (audit ZMG-L3).
+            $this->logger->error('AI guard settings unavailable; using the configured values.', ['exception' => $exception::class]);
+            $settings = $this->fallback;
+        }
         if ($settings->mode === Mode::Off || $this->policy->isExempt($facts->path)) {
             return null;
         }
@@ -87,10 +95,22 @@ final readonly class GuardRequest
             $decision = $this->failed($id, $zone, $mode, $exception);
         }
         if (!$simulate) {
-            $this->dispatch($decision, $settings->eventSampleRate);
+            try {
+                $this->dispatch($decision, $settings->eventSampleRate);
+            } catch (Throwable $exception) {
+                // A failing host listener never changes the decision (audit ZMG-L3).
+                $this->logger->error('AI guard event listener failed; decision kept.', ['exception' => $exception::class]);
+            }
         }
 
-        return new GuardOutcome($decision, $zone, $this->records->build($decision, $facts, $settings->sampleRate));
+        try {
+            $record = $this->records->build($decision, $facts, $settings->sampleRate);
+        } catch (Throwable $exception) {
+            $this->logger->error('AI guard decision record could not be built; decision kept.', ['exception' => $exception::class]);
+            $record = null;
+        }
+
+        return new GuardOutcome($decision, $zone, $record);
     }
 
     /**

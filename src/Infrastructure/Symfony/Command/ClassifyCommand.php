@@ -7,6 +7,7 @@ namespace Nowo\AiGuardBundle\Infrastructure\Symfony\Command;
 use Nowo\AiGuardBundle\Application\GuardOutcome;
 use Nowo\AiGuardBundle\Application\GuardRequest;
 use Nowo\AiGuardBundle\Domain\Model\RequestFacts;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -51,8 +52,8 @@ final class ClassifyCommand extends Command
             self::option($input, 'method'),
             'https',
             self::option($input, 'host'),
-            self::option($input, 'path'),
-            self::option($input, 'ip'),
+            RequestFactsFactory::path(self::option($input, 'path')),
+            RequestFactsFactory::clientIp(self::option($input, 'ip')),
             self::option($input, 'ua'),
             [],
             is_string($route) ? $route : null,

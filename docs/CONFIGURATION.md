@@ -91,7 +91,7 @@ zones:
         default_action: allow        # when no rule matches
         response: auto               # auto (JSON when the client prefers it) | html | json
         fail_closed: false           # env-only: block when classification fails (enforce only)
-        allow_evidence_block: false  # env-only: let evidence alone block
+        allow_evidence_block: false  # only false in 0.1 (true is refused until the identity stage, 0.4)
         tenant_overridable: [allow, log, block]
         scoring: { prior: 0.05, medium_at: 0.5, high_at: 0.85 }
         rules: []
@@ -102,6 +102,11 @@ zones:
 A request belongs to the zone of its controller's `#[AiGuardZone('id')]` (method first, then class), otherwise to the
 first zone whose matcher matches, otherwise to `default`. Paths in `exempt_paths`, `/_wdt` and `/_profiler`, and
 sub-requests are never classified. An attribute naming an undeclared zone fails the build.
+
+Path patterns (`paths`, `exempt_paths`) see the percent-decoded path, as the router does (`/%6Bb/x` is `/kb/x`).
+Prefer `route_globs` or `#[AiGuardZone]` for zones that protect controllers: they follow the route the router picked,
+whatever the spelling of the URL. A zone matched by `hosts` relies on the `Host` header, so set
+`framework.trusted_hosts` (otherwise a client can name any host).
 
 ## Rules
 
@@ -121,18 +126,21 @@ First match wins. Every `when` key is optional, accepts a value or a list, and a
 | `purpose` | `training`, `search`, `user_fetch`, `agent`, `assistant_api`, `archive`, `ads`, `unknown` |
 | `band` | `low`, `medium`, `high` |
 | `operator`, `operator_group`, `entry` | catalog ids (`operator_group`: `ai`, `search_engine`, `archive`) |
-| `verified`, `authenticated` | `true` / `false` |
+| `verified` | `true` / `false` |
 | `method` | HTTP methods |
 | `tenant` | tenant references from your resolver |
 
 Safety rules applied after the match: an evidence-only verdict (`suspected_automation`, `unknown`) that would be
-blocked is logged instead (`evidence_downgrade`) unless `allow_evidence_block`; an authenticated request is never
-interrupted on evidence (`authenticated_downgrade`). The allowlist and tenant rules never apply to a spoofed crawler.
+blocked is logged instead (`evidence_downgrade`). The allowlist and tenant rules never apply to a spoofed crawler.
+
+The `authenticated` condition and `allow_evidence_block: true` are refused when the container is built: the edge stage
+runs before the firewall, so it cannot tell signed-in users apart. Both arrive with the identity stage (0.4).
 
 ## Allowlist
 
 Checked before the zone rules: a match allows the request (`reason_code: allowlisted`). Search engines are allowlisted
 by default (`operator_groups: [search_engine]`); set `operator_groups: []` to treat them like any crawler.
+`cidrs` broader than /8 (IPv4) or /16 (IPv6) are refused.
 
 ## Evidence scoring
 

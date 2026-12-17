@@ -85,8 +85,9 @@ row.
 - **FR-CATALOG-001**: The catalog package data is loaded once, validated and compiled with the accepted ranges into an
   immutable snapshot (token regex, merged sorted intervals, version).
 - **FR-CATALOG-002**: Range feeds are fetched over HTTPS through OutboundUrlGuard (host allowlist, DNS pinning, no
-  redirects, timeout, size cap), parsed strictly and accepted only through the plausibility gate; history is kept;
-  events report updates and failures; import works offline.
+  redirects, timeout, size cap), parsed strictly and accepted only through the plausibility gate (network count and
+  covered address space bounded, first downloaded feed capped); history is kept; events report updates and failures;
+  import works offline.
 - **FR-CATALOG-003**: Accepted ranges are stored atomically in a per-node file; workers re-check its stamp every
   `refresh_seconds` and keep the previous snapshot on errors.
 
@@ -102,7 +103,9 @@ row.
 - **FR-POLICY-001**: Zones by controller attribute, path, route glob or host; exempt paths; a default zone (off unless
   declared); the effective mode is the lowest of global, zone and tenant modes.
 - **FR-POLICY-002**: Allowlist (never for spoofs), tenant rules (bounded, never for spoofs), zone rules (first match),
-  default action; evidence-only and authenticated downgrades; observe and dry run log the would-be action.
+  default action; evidence-only downgrade; observe and dry run log the would-be action. The `authenticated` condition
+  and `allow_evidence_block: true` are refused at build until the identity stage (0.4); allowlist CIDRs broader than
+  /8 (IPv4) or /16 (IPv6) are refused. Patterns match the percent-decoded path; IPv4-mapped clients are unmapped.
 
 ### Edge
 
@@ -115,8 +118,8 @@ row.
 
 ### Decisions and storage
 
-- **FR-DECISION-001**: Decision records carry the verdict summary, a monthly-keyed prefix hash, a User-Agent hash, a
-  bot-only excerpt, route, correlation id and catalog version; notable decisions and a sample of allows are stored as
+- **FR-DECISION-001**: Decision records carry the verdict summary, a monthly-keyed prefix hash, a monthly-keyed
+  User-Agent hash, a bot-only excerpt, route, correlation id and catalog version; notable decisions and a sample of allows are stored as
   rows.
 - **FR-DECISION-002**: Records are written on `kernel.terminate` through a sink: the DBAL store or a Messenger message;
   `store: none` keeps nothing.

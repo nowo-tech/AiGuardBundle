@@ -29,6 +29,20 @@ use PHPUnit\Framework\TestCase;
 final class PolicyTest extends TestCase
 {
     #[Test]
+    public function allowlistRefusesVeryBroadNetworks(): void
+    {
+        new Allowlist(cidrs: IpRangeSet::fromStrings(['10.0.0.0/8', '2001:db8::/16']));
+        foreach (['10.0.0.0/7', '2000::/15'] as $cidr) {
+            try {
+                new Allowlist(cidrs: IpRangeSet::fromStrings([$cidr]));
+                self::fail($cidr);
+            } catch (InvalidValueException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    #[Test]
     public function matchersSelectByPathRouteOrHost(): void
     {
         $matcher = new ZoneMatcher(['^/kb(/|$)', '^/share/#x'], ['dashboard_*'], ['*.docs.example.com']);

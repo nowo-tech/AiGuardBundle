@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Domain\Policy;
 
 use Nowo\AiGuardBundle\Domain\Catalog\IpRangeSet;
+use Nowo\AiGuardBundle\Domain\Exception\InvalidValueException;
 use Nowo\AiGuardBundle\Domain\Model\Purpose;
 use Nowo\AiGuardBundle\Domain\Model\Verdict;
 use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
@@ -17,10 +18,18 @@ use function in_array;
  */
 final readonly class Allowlist
 {
+    /** Broadest IPv4 allowlist network (audit ZMG-I2, same floor as the ranges gate). */
+    public const MIN_PREFIX_V4 = 8;
+
+    /** Broadest IPv6 allowlist network. */
+    public const MIN_PREFIX_V6 = 16;
+
     /**
      * @param list<string> $operators operator ids
      * @param list<string> $operatorGroups operator groups (default `search_engine`)
      * @param list<Purpose> $purposes
+     *
+     * @throws InvalidValueException when a CIDR is broader than /8 (IPv4) or /16 (IPv6)
      */
     public function __construct(
         public array $operators = [],
@@ -28,6 +37,11 @@ final readonly class Allowlist
         public array $purposes = [],
         public IpRangeSet $cidrs = new IpRangeSet([]),
     ) {
+        foreach ($cidrs->networks() as $network) {
+            if ($network->prefix < ($network->isIpv6() ? self::MIN_PREFIX_V6 : self::MIN_PREFIX_V4)) {
+                throw InvalidValueException::of('allowlist CIDR (broader than /8 or /16)');
+            }
+        }
     }
 
     /**

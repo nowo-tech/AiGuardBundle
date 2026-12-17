@@ -150,8 +150,8 @@ final class HeadlessBrowserDetector implements DetectorInterface
 ```
 
 Detectors are autoconfigured (`nowo_ai_guard.detector` tag). They must be stateless and fast: no I/O. Weights range
--3..3; signals sharing a group count once (the strongest). Evidence alone never blocks unless the zone sets
-`allow_evidence_block`. `RequestFacts::header()` exposes an allowlist of request headers (never cookies or
+-3..3; signals sharing a group count once (the strongest). Evidence alone never blocks (`allow_evidence_block`
+arrives with the identity stage, 0.4). `RequestFacts::header()` exposes an allowlist of request headers (never cookies or
 authorization).
 
 ## Events

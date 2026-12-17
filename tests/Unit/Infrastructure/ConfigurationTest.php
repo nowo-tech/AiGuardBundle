@@ -49,7 +49,7 @@ final class ConfigurationTest extends TestCase
     {
         $config = $this->process(['zones' => ['kb' => ['match' => ['paths' => ['^/kb']], 'rules' => [
             ['when' => ['class' => 'spoofed_bot'], 'action' => 'block'],
-            ['when' => ['purpose' => ['training', 'archive'], 'verified' => true, 'band' => 'high', 'method' => 'get', 'operator' => 'acme', 'operator_group' => 'ai', 'entry' => 'acme.bot', 'tenant' => 't1', 'authenticated' => false], 'action' => 'log', 'dry_run' => true],
+            ['when' => ['purpose' => ['training', 'archive'], 'verified' => true, 'band' => 'high', 'method' => 'get', 'operator' => 'acme', 'operator_group' => 'ai', 'entry' => 'acme.bot', 'tenant' => 't1'], 'action' => 'log', 'dry_run' => true],
         ]]]]);
         $zone = $config['zones']['kb'];
         self::assertSame('observe', $zone['mode']);
@@ -70,7 +70,7 @@ final class ConfigurationTest extends TestCase
         self::assertSame(['GET'], $second->when->methods);
         self::assertSame(['t1'], $second->when->tenants);
         self::assertTrue($second->when->verified);
-        self::assertFalse($second->when->authenticated);
+        self::assertNull($second->when->authenticated);
         self::assertTrue($policy->isExempt('/assets/x'));
         self::assertSame(['A' => 1.0], $policy->evidenceWeights);
         self::assertSame('default', $policy->defaultZone->id->value);
@@ -94,6 +94,8 @@ final class ConfigurationTest extends TestCase
         yield 'bad prefix' => [['doctrine' => ['table_prefix' => 'Bad-']], 'Invalid table prefix'];
         yield 'empty secret' => [['privacy' => ['ip_hash_secret' => '']], 'cannot contain an empty value'];
         yield 'bad mode' => [['mode' => 'on'], 'mode'];
+        yield 'authenticated condition' => [['zones' => ['kb' => ['rules' => [['when' => ['authenticated' => false], 'action' => 'block']]]]], 'identity stage'];
+        yield 'evidence block' => [['zones' => ['kb' => ['allow_evidence_block' => true]]], 'identity stage'];
         yield 'later default action' => [['zones' => ['kb' => ['default_action' => 'challenge']]], 'default_action'];
     }
 

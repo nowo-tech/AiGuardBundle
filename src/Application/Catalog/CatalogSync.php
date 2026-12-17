@@ -83,7 +83,7 @@ final readonly class CatalogSync
 
                 continue;
             }
-            $state    = $this->accept($source, $body, $accepted, $now);
+            $state    = $this->accept($source, $body, $accepted, $now, false);
             $states[] = $state;
             if ($state->status === CatalogState::OK) {
                 $updated[] = $source->url;
@@ -108,7 +108,7 @@ final readonly class CatalogSync
             throw new CatalogException('FORMAT_NOT_SUPPORTED', 'This source format cannot be imported by this version.');
         }
         $accepted = $this->store->load();
-        $state    = $this->accept($source, $body, $accepted, $this->clock->now());
+        $state    = $this->accept($source, $body, $accepted, $this->clock->now(), true);
         $ok       = $state->status === CatalogState::OK;
 
         return $this->finish($accepted, [$state], $ok ? [$url] : [], $state->status === CatalogState::FAILED ? [$url] : [], $dryRun);
@@ -130,8 +130,9 @@ final readonly class CatalogSync
      * Parses and gates one body; on success replaces the accepted ranges of the source.
      *
      * @param array<string, SourceRanges> $accepted updated in place
+     * @param bool $manual an operator import (no first-feed size cap)
      */
-    private function accept(RangeSource $source, string $body, array &$accepted, DateTimeImmutable $now): CatalogState
+    private function accept(RangeSource $source, string $body, array &$accepted, DateTimeImmutable $now, bool $manual): CatalogState
     {
         $previous = $accepted[$source->url] ?? null;
         try {
@@ -142,7 +143,7 @@ final readonly class CatalogSync
 
                 return new CatalogState($source->url, $this->data->version(), $now, CatalogState::UNCHANGED, $hash, $ranges->count());
             }
-            $this->gate->check($ranges, $previous?->ranges);
+            $this->gate->check($ranges, $previous?->ranges, $manual);
         } catch (CatalogException $exception) {
             return $this->failure($source, $exception, $now);
         }

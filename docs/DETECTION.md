@@ -66,7 +66,9 @@ less than `max_change_ratio`. A refused or failed feed keeps the previous accept
 ## What the bundle cannot know
 
 - A crawler that hides its identity and uses residential addresses looks like a browser; detectors can raise
-  evidence but evidence alone never blocks by default.
+  evidence but evidence alone never blocks.
+- When a User-Agent names several catalog entries, the first one with fresh ranges is judged, so adding a token
+  without ranges cannot hide a spoof.
 - Operators that publish no ranges can only be `declared_bot`; reverse-DNS verification is planned (0.2) but never runs
   on the request path.
 - Robots.txt is a separate control: the catalog's `robots_tokens` let you write it; the bundle enforces at the HTTP

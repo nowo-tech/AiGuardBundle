@@ -44,6 +44,18 @@ final class ClassifierTest extends TestCase
     }
 
     #[Test]
+    public function anExtraTokenWithoutRangesCannotHideASpoof(): void
+    {
+        foreach (['Acme-User/1.0 TrainBot/1.0', 'TrainBot/1.0 Acme-User/1.0'] as $agent) {
+            $verdict = $this->classifier()->classify(Make::facts($agent, '8.8.8.8'), Make::snapshot(), new Scoring());
+            self::assertSame(VerdictClass::SpoofedBot, $verdict->class, $agent);
+            self::assertSame('acme.trainbot', $verdict->entryId, $agent);
+        }
+        $mapped = $this->classifier()->classify(Make::facts('TrainBot', '::ffff:192.0.2.10'), Make::snapshot(), new Scoring());
+        self::assertSame(VerdictClass::VerifiedBot, $mapped->class, 'IPv4-mapped address');
+    }
+
+    #[Test]
     public function staleRangesCannotProveASpoof(): void
     {
         $snapshot = Make::snapshot(Make::ranges(new DateTimeImmutable('2026-11-01')));

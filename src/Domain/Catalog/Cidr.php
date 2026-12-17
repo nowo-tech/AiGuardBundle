@@ -14,7 +14,9 @@ use function inet_pton;
 use function ord;
 use function preg_match;
 use function str_contains;
+use function str_starts_with;
 use function strlen;
+use function substr;
 
 /**
  * An IPv4 or IPv6 network in CIDR notation, normalised (host bits cleared). `start()` and `end()` are the packed
@@ -22,6 +24,9 @@ use function strlen;
  */
 final readonly class Cidr implements Stringable
 {
+    /** The first twelve bytes of an IPv4-mapped IPv6 address. */
+    private const MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
+
     /** Packed first address. */
     private string $start;
 
@@ -105,6 +110,23 @@ final readonly class Cidr implements Stringable
     }
 
     /**
+     * An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, as dual-stack listeners report IPv4 clients) as its IPv4 form;
+     * any other value unchanged.
+     */
+    public static function unmap(string $ip): string
+    {
+        if (!str_contains($ip, ':')) {
+            return $ip;
+        }
+        $packed = @inet_pton($ip);
+        if ($packed === false || strlen($packed) !== 16 || !str_starts_with($packed, self::MAPPED_PREFIX)) {
+            return $ip;
+        }
+
+        return (string) inet_ntop(substr($packed, 12));
+    }
+
+    /**
      * The IPv4 /24 or IPv6 /48 network of an address, as text (the unit counted and hashed instead of the address,
      * contract section 13.2); '' for anything that is not an IP address.
      */
@@ -113,7 +135,7 @@ final readonly class Cidr implements Stringable
         if ($ip === '' || (!str_contains($ip, '.') && !str_contains($ip, ':'))) {
             return '';
         }
-        $packed = @inet_pton($ip);
+        $packed = @inet_pton(self::unmap($ip));
         if ($packed === false) {
             return '';
         }

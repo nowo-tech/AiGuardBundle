@@ -54,6 +54,9 @@ final class CommandsTest extends KernelTestCase
         self::assertSame(0, $code);
         self::assertStringContainsString('verified_bot', $out);
         self::assertStringContainsString('block', $out);
+        [, $out] = $this->command('nowo:ai-guard:classify', ['--ua' => 'GPTBot/1.3', '--ip' => '::ffff:192.0.2.8', '--path' => '/%6Bb/a']);
+        self::assertStringContainsString('verified_bot', $out, 'encoded path and IPv4-mapped address normalised');
+        self::assertStringContainsString('kb (', $out);
         [, $out] = $this->command('nowo:ai-guard:classify', ['--path' => '/other', '--route' => 'other']);
         self::assertStringContainsString('Not classified', $out);
         [$code, $out] = $this->command('nowo:ai-guard:purge');

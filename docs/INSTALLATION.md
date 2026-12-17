@@ -48,6 +48,11 @@ zone, and a zone observes until you set `mode: enforce`.
 The client address is `Request::getClientIp()`. Behind a load balancer or CDN, configure
 `framework.trusted_proxies` and `trusted_headers`; otherwise every request comes from the proxy and no crawler can be
 verified. The listener logs one warning per process when it sees `X-Forwarded-For` while no trusted proxy is set.
+Zones matched by `hosts` also need `framework.trusted_hosts`.
+
+A shared cache in front of the application (reverse proxy, CDN) answers repeated requests without reaching the
+guard: a page cached for a human is then served to a crawler too. Keep guarded zones uncacheable by shared caches, or
+apply the same policy at the cache.
 
 ## Create the tables
 
@@ -85,8 +90,9 @@ Air-gapped hosts set `catalog.outbound.enabled: false` and import each feed by h
 php bin/console nowo:ai-guard:catalog:import https://openai.com/gptbot.json /path/to/gptbot.json
 ```
 
-The accepted ranges live in one file per node (`catalog.snapshot_path`, default `var/ai_guard/ranges.json`): run the
-sync on every node, or share the file.
+The accepted ranges live in one file per node (`catalog.snapshot_path`, default `var/ai_guard/ranges.json`). Keep it
+on a local file system (workers watch its inode, modification time and size; network file systems may not report
+changes reliably) and run the sync on every node.
 
 ## Schedule the commands
 
@@ -96,7 +102,9 @@ sync on every node, or share the file.
 ```
 
 Exit codes: `0` ok, `1` failure (a source failed, a store is unreadable), `2` invalid input, `75` CONFLICT_001 (a
-write unit gave up after its replays; run again later).
+write unit gave up after its replays; run again later). `catalog:status` exits `1` when a source is degraded or stale:
+treat it as a warning for monitoring, not as a liveness or readiness probe (the guard keeps working on the previous
+ranges).
 
 ## Start in observe mode
 

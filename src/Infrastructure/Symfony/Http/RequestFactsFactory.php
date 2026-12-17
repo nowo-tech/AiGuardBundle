@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Infrastructure\Symfony\Http;
 
+use Nowo\AiGuardBundle\Domain\Catalog\Cidr;
 use Nowo\AiGuardBundle\Domain\Model\RequestFacts;
 use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 use function is_string;
+use function rawurldecode;
 use function strtolower;
 
 /**
@@ -26,6 +28,23 @@ final readonly class RequestFactsFactory
      */
     public function __construct(private ?CorrelationIdProviderInterface $correlation = null)
     {
+    }
+
+    /**
+     * The path as the router matches it (percent-decoded, `UrlMatcher` normalisation), so zone and exempt patterns
+     * see the same path that selects the controller (audit ZMG-M1).
+     */
+    public static function path(string $pathInfo): string
+    {
+        return rawurldecode($pathInfo);
+    }
+
+    /**
+     * The client address with an IPv4-mapped IPv6 form unmapped (audit ZMG-L1).
+     */
+    public static function clientIp(string $ip): string
+    {
+        return Cidr::unmap($ip);
     }
 
     /**
@@ -47,8 +66,8 @@ final readonly class RequestFactsFactory
             $request->getMethod(),
             $request->getScheme(),
             strtolower($request->getHost()),
-            $request->getPathInfo(),
-            (string) $request->getClientIp(),
+            self::path($request->getPathInfo()),
+            self::clientIp((string) $request->getClientIp()),
             (string) $request->headers->get('User-Agent', ''),
             $headers,
             is_string($route) ? $route : null,

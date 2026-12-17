@@ -184,7 +184,7 @@ final class ServiceDefinitions
             new Reference(Sampler::class),
             $events,
             $clock,
-        ]))->setArgument('$logger', $logger)->addTag('monolog.logger', ['channel' => 'ai_guard'])->setPublic(true));
+        ]))->setArgument('$logger', $logger)->setArgument('$fallback', new Reference(AiGuardSettings::class))->addTag('monolog.logger', ['channel' => 'ai_guard'])->setPublic(true));
 
         $container->setDefinition(Purger::class, new Definition(Purger::class, [
             new Reference(DecisionStoreInterface::class),

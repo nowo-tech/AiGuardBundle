@@ -184,6 +184,38 @@ final class CatalogSyncTest extends TestCase
     }
 
     #[Test]
+    public function gateRefusesAddressSpaceGrowth(): void
+    {
+        $gate = new PlausibilityGate();
+        // Same count, much wider networks.
+        $gate->check(IpRangeSet::fromStrings(['10.0.0.0/24', '10.0.2.0/24', '2001:db8::/48']), IpRangeSet::fromStrings(['10.0.0.0/24', '10.0.1.0/24', '2001:db8::/48']));
+        foreach ([[['10.0.0.0/16', '10.1.0.0/24'], ['10.0.0.0/24', '10.1.0.0/24']], [['10.0.0.0/24', '2001:db8::/32'], ['10.0.0.0/24', '2001:db8::/48']]] as [$next, $previous]) {
+            try {
+                $gate->check(IpRangeSet::fromStrings($next), IpRangeSet::fromStrings($previous));
+                self::fail('wider set accepted');
+            } catch (CatalogException $exception) {
+                self::assertSame('RANGES_IMPLAUSIBLE', $exception->errorCode());
+            }
+        }
+    }
+
+    #[Test]
+    public function gateCapsAFirstFeedUnlessImported(): void
+    {
+        $gate = new PlausibilityGate();
+        $gate->check(IpRangeSet::fromStrings(['10.0.0.0/8']), IpRangeSet::fromStrings(['2001:db8::/48']));
+        $gate->check(IpRangeSet::fromStrings(['10.0.0.0/8', '11.0.0.0/8', '12.0.0.0/8', '13.0.0.0/8', '14.0.0.0/8']), null, true);
+        foreach ([['10.0.0.0/8', '11.0.0.0/8', '12.0.0.0/8', '13.0.0.0/8', '14.0.0.0/8'], ['2001::/16']] as $wide) {
+            try {
+                $gate->check(IpRangeSet::fromStrings($wide), null);
+                self::fail('wide first feed accepted');
+            } catch (CatalogException $exception) {
+                self::assertSame('RANGES_IMPLAUSIBLE', $exception->errorCode());
+            }
+        }
+    }
+
+    #[Test]
     public function statusReportsAgeAndFailures(): void
     {
         $status = new CatalogStatus(new StaticCatalogData(), $this->store, $this->states, new MockClock(Make::NOW));

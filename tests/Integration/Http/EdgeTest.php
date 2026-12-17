@@ -18,6 +18,8 @@ use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\AiGuardBundle\Tests\Support\Make;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
+use Nowo\CorrelationContract\CorrelationId;
+use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -62,6 +64,10 @@ final class EdgeTest extends KernelTestCase
         self::assertSame('202612', $row['key_epoch']);
         self::assertStringNotContainsString('203.0.113', (string) json_encode($row));
         self::assertSame(1, $this->rows('ai_guard_daily_stat', "hits = 1 AND verdict_class = 'spoofed_bot'"));
+        foreach (['/%6Bb/intro', '/%6B%62/intro'] as $encoded) {
+            self::assertSame(403, $this->request($encoded, self::GPTBOT, '203.0.113.9')->getStatusCode(), $encoded . ' is the kb zone, as the router sees it');
+        }
+        self::assertSame(403, $this->request('/kb/intro', self::GPTBOT, '::ffff:203.0.113.9')->getStatusCode(), 'IPv4-mapped client');
     }
 
     #[Test]
@@ -115,8 +121,8 @@ final class EdgeTest extends KernelTestCase
     public function aBrokenGuardOrSinkNeverBreaksTheRequest(): void
     {
         $this->boot(['config_provider' => 'test.throwing_config']);
-        self::assertSame(200, $this->request('/kb/a', self::GPTBOT, '203.0.113.9')->getStatusCode());
-        self::assertContains('error: AI guard failed; request allowed.', $this->logger()->lines);
+        self::assertSame(403, $this->request('/kb/a', self::GPTBOT, '203.0.113.9')->getStatusCode(), 'a failing settings provider keeps the configured policy');
+        self::assertContains('error: AI guard settings unavailable; using the configured values.', $this->logger()->lines);
         $this->boot([], ['tenants' => true]);
         $listener = $this->service(AiGuardListener::class, AiGuardListener::class);
         $request  = Request::create('/kb/a', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4']);
@@ -141,6 +147,27 @@ final class EdgeTest extends KernelTestCase
         );
         $failing->onTerminate(new TerminateEvent($kernel, $request, new Response()));
         self::assertContains('error: AI guard decision could not be written.', $this->logger()->lines);
+        $broken = new AiGuardListener(
+            $this->service(GuardRequest::class, GuardRequest::class),
+            new RequestFactsFactory(new class implements CorrelationIdProviderInterface {
+                public function current(): CorrelationId
+                {
+                    throw new RuntimeException('correlation down');
+                }
+
+                public function currentOrGenerate(): CorrelationId
+                {
+                    throw new RuntimeException('correlation down');
+                }
+            }),
+            $this->service(BlockedResponseFactory::class, BlockedResponseFactory::class),
+            $this->service(DecisionSinkInterface::class, DecisionSinkInterface::class),
+            $this->logger(),
+        );
+        $event = new RequestEvent($kernel, Request::create('/kb/a', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.9']), HttpKernelInterface::MAIN_REQUEST);
+        $broken->onRequest($event);
+        self::assertFalse($event->hasResponse());
+        self::assertContains('error: AI guard failed; request allowed.', $this->logger()->lines);
         $failing->onTerminate(new TerminateEvent($kernel, $request, new Response()));
         self::assertCount(1, array_filter($this->logger()->lines, static fn (string $line): bool => str_contains($line, 'could not be written')), 'the pending decision is removed after the first terminate');
     }

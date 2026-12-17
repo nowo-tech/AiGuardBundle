@@ -15,7 +15,7 @@
 | --- | --- |
 | `ip_prefix_hash` | 32 hex of HMAC-SHA256 of the client's /24 (IPv4) or /48 (IPv6) network, keyed per month |
 | `key_epoch` | the month of the key (`YYYYMM`) |
-| `ua_hash` | SHA-256 of the User-Agent |
+| `ua_hash` | HMAC-SHA256 of the User-Agent with the same monthly key (rows of different months cannot be linked by it) |
 | `ua_excerpt` | first 256 bytes of the User-Agent, only for bot classes (`verified_bot`, `spoofed_bot`, `declared_bot`, `attributed_agent`); `privacy.store_ua_excerpt: false` disables it |
 | `tenant_ref` | the tenant reference from your resolver |
 | `route_name`, `correlation_id` | route and correlation id of the request |

@@ -37,9 +37,9 @@ kernel serving thousands of requests of several tenants while the ranges change.
 - **Zones:** by path pattern, route-name glob, host glob or `#[AiGuardZone('id')]` on a controller class or method;
   exempt paths; one default zone (off unless you configure it).
 - **Policy:** ordered rules per zone (`when` class / purpose / band / operator / operator group / entry / verified /
-  authenticated / method / tenant → `allow`, `log` or `block`, optionally `dry_run`); an allowlist (operators,
+  method / tenant → `allow`, `log` or `block`, optionally `dry_run`); an allowlist (operators,
   operator groups — search engines by default —, purposes, CIDRs) that never covers a spoofed crawler; evidence alone
-  never blocks unless the zone allows it; authenticated users are never blocked on evidence.
+  never blocks (signed-in user conditions arrive with the identity stage, 0.4).
 - **Modes:** `off`, `observe` (log what would happen) and `enforce`, globally and per zone; a tenant can only lower
   the mode.
 - **Blocked responses:** 403 HTML page (overridable Twig template, 10 locales) or `application/problem+json` with

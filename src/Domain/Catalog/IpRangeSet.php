@@ -7,6 +7,8 @@ namespace Nowo\AiGuardBundle\Domain\Catalog;
 use function count;
 use function inet_pton;
 use function intdiv;
+use function ord;
+use function str_split;
 use function strcmp;
 use function strlen;
 use function usort;
@@ -64,7 +66,7 @@ final readonly class IpRangeSet
         if ($ip === '') {
             return false;
         }
-        $packed = @inet_pton($ip);
+        $packed = @inet_pton(Cidr::unmap($ip));
         if ($packed === false) {
             return false;
         }
@@ -92,6 +94,33 @@ final readonly class IpRangeSet
     public function count(): int
     {
         return count($this->networks);
+    }
+
+    /**
+     * Number of addresses covered in one family, after merging (a float: IPv6 counts exceed integers).
+     */
+    public function addressSpace(bool $ipv6): float
+    {
+        $total = 0.0;
+        foreach ($ipv6 ? $this->v6 : $this->v4 as [$start, $end]) {
+            $total += self::width($start, $end);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Number of addresses from start to end (inclusive); computed byte by byte on the difference so equal leading
+     * bytes cancel exactly.
+     */
+    private static function width(string $start, string $end): float
+    {
+        $width = 0.0;
+        foreach (str_split($end) as $index => $byte) {
+            $width = $width * 256.0 + (ord($byte) - ord($start[$index]));
+        }
+
+        return $width + 1.0;
     }
 
     /**

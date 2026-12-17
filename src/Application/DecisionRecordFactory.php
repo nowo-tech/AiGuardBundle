@@ -12,7 +12,6 @@ use Nowo\AiGuardBundle\Domain\Model\Decision;
 use Nowo\AiGuardBundle\Domain\Model\RequestFacts;
 use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
 
-use function hash;
 use function hash_hmac;
 use function in_array;
 use function mb_strcut;
@@ -21,7 +20,7 @@ use function substr;
 /**
  * Minimises a decision before it is written (contract section 13.2): the client address becomes a keyed hash of its
  * /24 (IPv4) or /48 (IPv6) network under a monthly key (`HMAC(HMAC(secret, epoch), prefix)`, epoch `YYYYMM` in the
- * row), so rows cannot be linked across months; the User-Agent is hashed and only bot classes keep a 256-byte excerpt;
+ * row), so rows cannot be linked across months; the User-Agent is hashed with the same monthly key and only bot classes keep a 256-byte excerpt;
  * no raw address is ever stored.
  */
 final readonly class DecisionRecordFactory
@@ -77,7 +76,7 @@ final readonly class DecisionRecordFactory
             $verdict->evidence,
             substr(hash_hmac('sha256', Cidr::prefixOf($facts->clientIp), $key), 0, 32),
             $epoch,
-            hash('sha256', $facts->userAgent),
+            hash_hmac('sha256', 'ua:' . $facts->userAgent, $key),
             $bot && $this->storeUaExcerpt && $facts->userAgent !== '' ? mb_strcut($facts->userAgent, 0, self::EXCERPT_BYTES, 'UTF-8') : null,
             $facts->routeName,
             $facts->correlationId,

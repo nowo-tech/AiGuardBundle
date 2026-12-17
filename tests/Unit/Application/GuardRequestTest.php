@@ -30,6 +30,7 @@ use Nowo\AiGuardBundle\Domain\Policy\RuleCondition;
 use Nowo\AiGuardBundle\Domain\Policy\TenantPolicyOverride;
 use Nowo\AiGuardBundle\Domain\Policy\Zone;
 use Nowo\AiGuardBundle\Domain\Policy\ZoneMatcher;
+use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantResolverInterface;
@@ -42,13 +43,16 @@ use Nowo\AiGuardBundle\Tests\Support\RecordingDispatcher;
 use Nowo\AiGuardBundle\Tests\Support\SequenceIds;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\AbstractLogger;
+use Random\Engine;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
 use RuntimeException;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
 
+use function hash_hmac;
 use function is_string;
 use function strlen;
 
@@ -75,7 +79,7 @@ final class GuardRequestTest extends TestCase
         self::assertInstanceOf(GuardOutcome::class, $outcome);
         self::assertTrue($outcome->decision->blocks());
         self::assertSame('kb', $outcome->zone->id->value);
-        self::assertTrue($outcome->record->storeRow);
+        self::assertTrue($outcome->record?->storeRow);
         self::assertSame('spoofed_bot', $outcome->record->verdictClass);
         self::assertCount(1, $this->events->of(AiTrafficClassified::class));
         self::assertCount(1, $this->events->of(AiPolicyEnforced::class));
@@ -96,7 +100,7 @@ final class GuardRequestTest extends TestCase
     {
         $outcome = $this->guard(new AiGuardSettings(Mode::Enforce, [], 0.0, 1.0))->guard(Make::facts());
         self::assertSame(VerdictClass::Unknown, $outcome?->decision->verdict->class);
-        self::assertFalse($outcome->record->storeRow);
+        self::assertFalse($outcome->record?->storeRow);
         self::assertCount(1, $this->events->of(AiTrafficClassified::class));
         self::assertCount(0, $this->events->of(AiPolicyEnforced::class));
         $this->guard(new AiGuardSettings(Mode::Enforce, [], 1.0, 0.0))->guard(Make::facts());
@@ -129,7 +133,7 @@ final class GuardRequestTest extends TestCase
         $outcome = $this->guard(tenants: $resolver, policies: $policies)->guard(Make::facts('TrainBot', '192.0.2.10'));
         self::assertSame(Action::Allow, $outcome?->decision->action);
         self::assertSame(ReasonCode::TenantRule, $outcome->decision->reason);
-        self::assertSame('org-7', $outcome->record->tenant);
+        self::assertSame('org-7', $outcome->record?->tenant);
     }
 
     #[Test]
@@ -155,6 +159,39 @@ final class GuardRequestTest extends TestCase
     }
 
     #[Test]
+    public function hostFailuresNeverChangeTheDecision(): void
+    {
+        $throwing = new class implements EventDispatcherInterface {
+            public function dispatch(object $event): object
+            {
+                throw new RuntimeException('listener');
+            }
+        };
+        $blocked = $this->guard(events: $throwing)->guard(Make::facts('TrainBot', '8.8.8.8', '/kb/a'));
+        self::assertSame(Action::Block, $blocked?->decision->action, 'a throwing listener does not turn block into allow');
+        self::assertNotNull($blocked->record);
+        $engine = new class implements Engine {
+            public function generate(): string
+            {
+                throw new RuntimeException('entropy');
+            }
+        };
+        $records  = new DecisionRecordFactory('secret', new Sampler(new Randomizer($engine)));
+        $noRecord = $this->guard(new AiGuardSettings(Mode::Enforce, [], 0.5), records: $records)->guard(Make::facts('Mozilla/5.0 human', '8.8.8.8', '/kb/a'));
+        self::assertSame(Action::Allow, $noRecord?->decision->action);
+        self::assertNull($noRecord->record);
+        $config = new class implements AiGuardConfigProviderInterface {
+            public function settings(): AiGuardSettings
+            {
+                throw new RuntimeException('settings store down');
+            }
+        };
+        $fallback = $this->guard(config: $config)->guard(Make::facts('TrainBot', '8.8.8.8', '/kb/a'));
+        self::assertSame(Action::Block, $fallback?->decision->action, 'the configured values stay in force');
+        self::assertSame(['error', 'error', 'error'], $this->logs);
+    }
+
+    #[Test]
     public function recordsAreMinimised(): void
     {
         $factory = new DecisionRecordFactory('secret', new Sampler(new Randomizer(new Mt19937(1))));
@@ -167,7 +204,8 @@ final class GuardRequestTest extends TestCase
         self::assertSame(32, strlen($record->ipPrefixHash));
         self::assertNotSame($record->ipPrefixHash, (new DecisionRecordFactory('other', new Sampler()))->build($outcome->decision, Make::facts('TrainBot/1.0', '192.0.2.10'), 0.0)->ipPrefixHash);
         self::assertSame('TrainBot/1.0', $record->uaExcerpt);
-        self::assertSame(hash('sha256', 'TrainBot/1.0'), $record->uaHash);
+        self::assertSame(hash_hmac('sha256', 'ua:TrainBot/1.0', hash_hmac('sha256', 'nowo-ai-guard/ip-prefix/v1/202612', 'secret', true)), $record->uaHash);
+        self::assertNotSame($record->uaHash, (new DecisionRecordFactory('other', new Sampler()))->build($outcome->decision, Make::facts('TrainBot/1.0'), 0.0)->uaHash, 'keyed');
         self::assertNull((new DecisionRecordFactory('secret', new Sampler(), false))->build($outcome->decision, Make::facts('TrainBot/1.0'), 0.0)->uaExcerpt);
         $unknown = $this->guard()->guard(Make::facts('Mozilla/5.0 human'));
         self::assertNotNull($unknown);
@@ -206,7 +244,7 @@ final class GuardRequestTest extends TestCase
      * The use case with the test policy: zone `kb` (enforce: spoofed → block, else allow), zone `closed` (enforce,
      * fail-closed), exempt `/health`, default zone off.
      */
-    private function guard(?AiGuardSettings $settings = null, ?CatalogSnapshotProviderInterface $snapshots = null, ?TenantResolverInterface $tenants = null, ?TenantPolicyProviderInterface $policies = null): GuardRequest
+    private function guard(?AiGuardSettings $settings = null, ?CatalogSnapshotProviderInterface $snapshots = null, ?TenantResolverInterface $tenants = null, ?TenantPolicyProviderInterface $policies = null, ?AiGuardConfigProviderInterface $config = null, ?EventDispatcherInterface $events = null, ?DecisionRecordFactory $records = null): GuardRequest
     {
         $kb     = new Zone(new ZoneId('kb'), new ZoneMatcher(['^/kb']), Mode::Enforce, [new Rule(0, new RuleCondition(classes: [VerdictClass::SpoofedBot]), Action::Block)]);
         $closed = new Zone(new ZoneId('closed'), new ZoneMatcher(['^/closed']), Mode::Enforce, [], Action::Allow, 'auto', true);
@@ -236,18 +274,19 @@ final class GuardRequestTest extends TestCase
 
         return new GuardRequest(
             $policy,
-            new StaticConfigProvider($settings ?? new AiGuardSettings(Mode::Enforce)),
+            $config ?? new StaticConfigProvider($settings ?? new AiGuardSettings(Mode::Enforce)),
             $snapshot,
             new RequestClassifier([], $clock),
             new PolicyEvaluator(),
             $tenants ?? $none,
             $policies ?? $none,
             new SequenceIds(),
-            new DecisionRecordFactory('secret', new Sampler()),
+            $records ?? new DecisionRecordFactory('secret', new Sampler()),
             new Sampler(),
-            $this->events,
+            $events ?? $this->events,
             $clock,
             $logger,
+            new AiGuardSettings(Mode::Enforce, [], 0.0, 1.0),
         );
     }
 }
