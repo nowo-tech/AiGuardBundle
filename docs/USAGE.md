@@ -192,7 +192,7 @@ the `reference` of the decision, which support staff can find in `nowo_ai_guard_
 
 ```bash
 php bin/console nowo:ai-guard:catalog:sync [--source=URL] [--dry-run]
-php bin/console nowo:ai-guard:catalog:import URL FILE [--dry-run]
+php bin/console nowo:ai-guard:catalog:import URL FILE [--dry-run] [--accept-change]
 php bin/console nowo:ai-guard:catalog:status
 php bin/console nowo:ai-guard:classify --ua='...' [--ip=...] [--path=/] [--host=...] [--method=GET] [--route=...]
 php bin/console nowo:ai-guard:purge

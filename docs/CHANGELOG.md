@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Hardening from the pre-release audit: zone and exempt patterns match the percent-decoded path; IPv4-mapped IPv6
   clients are unmapped; an extra User-Agent token without ranges cannot hide a spoof; a failing settings provider
   falls back to the configured values, and a throwing event listener or record build never changes the decision;
-  the plausibility gate also bounds the covered address space and caps a first downloaded feed; the User-Agent hash
+  the plausibility gate also bounds the covered address space and caps a first downloaded feed, and
+  `catalog:import --accept-change` accepts a checked vendor expansion beyond `max_change_ratio`; the User-Agent hash
   uses the monthly key; allowlist CIDRs broader than /8 or /16 are refused.
 - Demos for Symfony 8.1 and 7.4 on FrankenPHP worker mode with Playwright tests.

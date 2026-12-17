@@ -45,6 +45,18 @@ final class CommandsTest extends KernelTestCase
         [$code, $out] = $this->command('nowo:ai-guard:catalog:import', ['source' => 'https://openai.com/gptbot.json', 'file' => $file]);
         self::assertSame(0, $code, $out);
         self::assertSame(1, $this->rows('ai_guard_catalog_state', "status = 'ok'"));
+        file_put_contents($file, FakeFetcher::body(['192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '100.64.0.0/16']));
+        [$code, $out] = $this->command('nowo:ai-guard:catalog:import', ['source' => 'https://openai.com/gptbot.json', 'file' => $file]);
+        self::assertSame(1, $code, 'a vendor expansion beyond max_change_ratio is refused');
+        self::assertStringContainsString('RANGES_IMPLAUSIBLE', $out);
+        [$code, $out] = $this->command('nowo:ai-guard:catalog:import', ['source' => 'https://openai.com/gptbot.json', 'file' => $file, '--accept-change' => true]);
+        self::assertSame(0, $code, $out);
+        self::assertSame(2, $this->rows('ai_guard_catalog_state', "status = 'ok'"));
+        file_put_contents($file, FakeFetcher::body(['10.0.0.0/7']));
+        [$code, $out] = $this->command('nowo:ai-guard:catalog:import', ['source' => 'https://openai.com/gptbot.json', 'file' => $file, '--accept-change' => true]);
+        self::assertSame(1, $code, 'the /8 floor still applies');
+        self::assertStringContainsString('RANGES_TOO_BROAD', $out);
+        file_put_contents($file, FakeFetcher::body(['192.0.2.0/24']));
         [$code, $out] = $this->command('nowo:ai-guard:catalog:import', ['source' => 'https://evil.example/x.json', 'file' => $file]);
         self::assertSame(2, $code);
         self::assertStringContainsString('CATALOG_UNKNOWN_SOURCE', $out);

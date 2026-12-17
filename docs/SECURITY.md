@@ -85,7 +85,9 @@ every download.
 `RangesParser` (strict JSON, depth 8, at most 50 000 prefixes, valid CIDR only) and `PlausibilityGate` (not empty, no
 network broader than /8 or /16, prefix count and covered address space change within `max_change_ratio`, a first
 downloaded feed covering at most a /6 of IPv4 or a /32 of IPv6; a manual import lifts only the first-feed cap). A
-refused feed keeps the previous accepted ranges and is reported as `degraded`.
+refused feed keeps the previous accepted ranges and is reported as `degraded`. An operator who has checked a vendor
+expansion accepts it with `catalog:import --accept-change`, which skips only the change-ratio checks (parsing, the
+empty check and the /8 or /16 floor stay).
 
 ### Failure behaviour
 

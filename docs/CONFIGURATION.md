@@ -46,7 +46,7 @@ nowo_ai_guard:
             hosts: []             # env-only; default: the hosts of the catalog sources
             timeout: 10
             max_bytes: 1048576
-            max_change_ratio: 0.5 # refuse a feed whose prefix count changes by more than 50 %
+            max_change_ratio: 0.5 # refuse a feed whose prefix count or covered address space changes by more than 50 %
     decisions:
         store: dbal               # dbal | none
         transport: terminate      # terminate | messenger

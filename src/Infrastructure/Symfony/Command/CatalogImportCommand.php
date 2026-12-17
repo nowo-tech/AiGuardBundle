@@ -21,7 +21,7 @@ use function is_string;
 
 /**
  * `nowo:ai-guard:catalog:import <source-url> <file>`: imports a ranges file by hand (air-gapped hosts), through the
- * same parser and plausibility gate as the sync.
+ * same parser and plausibility gate as the sync; `--accept-change` skips only the change-ratio checks.
  */
 #[AsCommand(name: 'nowo:ai-guard:catalog:import', description: 'Imports a downloaded AI crawler ranges file for one catalog source.')]
 final class CatalogImportCommand extends Command
@@ -39,7 +39,8 @@ final class CatalogImportCommand extends Command
         $this
             ->addArgument('source', InputArgument::REQUIRED, 'The ranges URL of the catalog the file belongs to')
             ->addArgument('file', InputArgument::REQUIRED, 'The downloaded ranges file')
-            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Check, store nothing');
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Check, store nothing')
+            ->addOption('accept-change', null, InputOption::VALUE_NONE, 'Accept a change of network count or address space beyond max_change_ratio (a checked vendor expansion); every other check still applies');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -55,7 +56,7 @@ final class CatalogImportCommand extends Command
             return CommandExit::INVALID;
         }
         try {
-            $report = $this->sync->import($source, $body, (bool) $input->getOption('dry-run'));
+            $report = $this->sync->import($source, $body, (bool) $input->getOption('dry-run'), (bool) $input->getOption('accept-change'));
         } catch (Throwable $error) {
             return CommandExit::fail($io, $error);
         }

@@ -83,7 +83,7 @@ final readonly class CatalogSync
 
                 continue;
             }
-            $state    = $this->accept($source, $body, $accepted, $now, false);
+            $state    = $this->accept($source, $body, $accepted, $now, false, false);
             $states[] = $state;
             if ($state->status === CatalogState::OK) {
                 $updated[] = $source->url;
@@ -99,16 +99,19 @@ final readonly class CatalogSync
      * Imports a ranges file for one source by hand (air-gapped hosts, contract section 17.3), through the same parser
      * and plausibility gate.
      *
+     * With `$acceptChange` the change-ratio checks against the accepted ranges are skipped (a confirmed vendor
+     * expansion); parsing, the empty check and the /8 or /16 floor still apply.
+     *
      * @throws CatalogException `CATALOG_UNKNOWN_SOURCE` or `FORMAT_NOT_SUPPORTED`
      */
-    public function import(string $url, string $body, bool $dryRun = false): SyncReport
+    public function import(string $url, string $body, bool $dryRun = false, bool $acceptChange = false): SyncReport
     {
         $source = $this->sources($url)[0];
         if (!$source->isSupported()) {
             throw new CatalogException('FORMAT_NOT_SUPPORTED', 'This source format cannot be imported by this version.');
         }
         $accepted = $this->store->load();
-        $state    = $this->accept($source, $body, $accepted, $this->clock->now(), true);
+        $state    = $this->accept($source, $body, $accepted, $this->clock->now(), true, $acceptChange);
         $ok       = $state->status === CatalogState::OK;
 
         return $this->finish($accepted, [$state], $ok ? [$url] : [], $state->status === CatalogState::FAILED ? [$url] : [], $dryRun);
@@ -131,8 +134,9 @@ final readonly class CatalogSync
      *
      * @param array<string, SourceRanges> $accepted updated in place
      * @param bool $manual an operator import (no first-feed size cap)
+     * @param bool $acceptChange an operator import skipping the change-ratio checks
      */
-    private function accept(RangeSource $source, string $body, array &$accepted, DateTimeImmutable $now, bool $manual): CatalogState
+    private function accept(RangeSource $source, string $body, array &$accepted, DateTimeImmutable $now, bool $manual, bool $acceptChange): CatalogState
     {
         $previous = $accepted[$source->url] ?? null;
         try {
@@ -143,7 +147,7 @@ final readonly class CatalogSync
 
                 return new CatalogState($source->url, $this->data->version(), $now, CatalogState::UNCHANGED, $hash, $ranges->count());
             }
-            $this->gate->check($ranges, $previous?->ranges, $manual);
+            $this->gate->check($ranges, $previous?->ranges, $manual, $acceptChange);
         } catch (CatalogException $exception) {
             return $this->failure($source, $exception, $now);
         }

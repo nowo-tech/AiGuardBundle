@@ -90,6 +90,15 @@ Air-gapped hosts set `catalog.outbound.enabled: false` and import each feed by h
 php bin/console nowo:ai-guard:catalog:import https://openai.com/gptbot.json /path/to/gptbot.json
 ```
 
+When a vendor legitimately expands its ranges beyond `max_change_ratio`, the sync keeps refusing the feed (the
+source stays `degraded`). Check the new list against the vendor's page, then accept it on each node:
+
+```bash
+php bin/console nowo:ai-guard:catalog:import --accept-change https://openai.com/gptbot.json /path/to/gptbot.json
+```
+
+`--accept-change` skips only the change-ratio checks; parsing, the empty check and the /8 or /16 floor still apply.
+
 The accepted ranges live in one file per node (`catalog.snapshot_path`, default `var/ai_guard/ranges.json`). Keep it
 on a local file system (workers watch its inode, modification time and size; network file systems may not report
 changes reliably) and run the sync on every node.

@@ -40,10 +40,12 @@ final readonly class PlausibilityGate
      *
      * @param IpRangeSet|null $previous the accepted ranges, if any
      * @param bool $manual an operator import: no size cap on a first feed
+     * @param bool $acceptChange an operator import confirming a vendor expansion: skip only the change-ratio checks
+     *                           against the accepted set (the empty check and the /8 or /16 floor stay)
      *
      * @throws CatalogException `RANGES_EMPTY`, `RANGES_TOO_BROAD` or `RANGES_IMPLAUSIBLE`
      */
-    public function check(IpRangeSet $next, ?IpRangeSet $previous, bool $manual = false): void
+    public function check(IpRangeSet $next, ?IpRangeSet $previous, bool $manual = false, bool $acceptChange = false): void
     {
         if ($next->isEmpty()) {
             throw new CatalogException('RANGES_EMPTY', 'The ranges file lists no network.');
@@ -52,6 +54,9 @@ final readonly class PlausibilityGate
             if ($network->prefix < ($network->isIpv6() ? self::MIN_PREFIX_V6 : self::MIN_PREFIX_V4)) {
                 throw new CatalogException('RANGES_TOO_BROAD', 'The ranges file lists a network broader than allowed.');
             }
+        }
+        if ($acceptChange) {
+            return;
         }
         if ($previous instanceof IpRangeSet && !$previous->isEmpty()) {
             $change = abs($next->count() - $previous->count()) / $previous->count();
