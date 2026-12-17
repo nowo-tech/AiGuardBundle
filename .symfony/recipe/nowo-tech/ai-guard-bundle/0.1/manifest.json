@@ -1,0 +1,9 @@
+{
+    "bundles": {
+        "Nowo\\OutboundUrlGuardBundle\\NowoOutboundUrlGuardBundle": ["all"],
+        "Nowo\\AiGuardBundle\\NowoAiGuardBundle": ["all"]
+    },
+    "copy-from-recipe": {
+        "config/": "%CONFIG_DIR%/"
+    }
+}

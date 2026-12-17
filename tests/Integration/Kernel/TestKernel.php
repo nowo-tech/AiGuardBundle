@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\AiGuardBundle\Tests\Integration\Kernel;
+
+use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision;
+use Nowo\AiGuardBundle\NowoAiGuardBundle;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\HeadlessDetector;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\HostTenants;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\KbController;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\PlainController;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\RecordingLogger;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ThrowingConfigProvider;
+use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
+use Nowo\OutboundUrlGuardBundle\NowoOutboundUrlGuardBundle;
+use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
+use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Bundle\TwigBundle\TwigBundle;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Kernel;
+use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+
+use function array_replace_recursive;
+use function dirname;
+use function md5;
+use function serialize;
+use function sys_get_temp_dir;
+
+/**
+ * Kernel of the integration tests: FrameworkBundle, DoctrineBundle (SQLite or `NOWO_TEST_DATABASE_URL`),
+ * OutboundUrlGuard, the bundle, and on request TwigBundle (`twig`), an in-memory Messenger transport (`messenger`),
+ * the multi-tenant host ports (`tenants`), a host detector (`detector`). Clock: MockClock at 2026-12-17 10:00 UTC.
+ *
+ * Host kinds (REQ-ARCH-001): `standard` = attribute mapping on the default entity manager; `ddd` = XML mapping on a
+ * second entity manager `guard` over its own connection.
+ */
+final class TestKernel extends Kernel
+{
+    use MicroKernelTrait;
+
+    /**
+     * @param array<string, mixed> $bundleConfig `nowo_ai_guard` configuration merged over the test defaults
+     * @param array<string, bool> $features
+     * @param 'ddd'|'standard' $host
+     */
+    public function __construct(private readonly array $bundleConfig = [], private readonly array $features = [], private readonly string $host = 'standard')
+    {
+        parent::__construct('test', !($features['no_debug'] ?? false));
+    }
+
+    /**
+     * Directory of the ranges file of a configuration.
+     */
+    public static function rangesPath(string $id): string
+    {
+        return sys_get_temp_dir() . '/nowo-ai-guard-kernel/' . $id . '/var/ranges.json';
+    }
+
+    public function registerBundles(): iterable
+    {
+        yield new FrameworkBundle();
+        if (!$this->feature('no_doctrine')) {
+            yield new DoctrineBundle();
+        }
+        if (!$this->feature('no_outbound_bundle')) {
+            yield new NowoOutboundUrlGuardBundle();
+        }
+        if ($this->feature('twig')) {
+            yield new TwigBundle();
+        }
+        yield new NowoAiGuardBundle();
+    }
+
+    public function getProjectDir(): string
+    {
+        return $this->feature('override_template') ? dirname(__DIR__, 2) . '/Fixtures/project' : dirname(__DIR__, 3);
+    }
+
+    public function getCacheDir(): string
+    {
+        return sys_get_temp_dir() . '/nowo-ai-guard-kernel/' . $this->id() . '/cache';
+    }
+
+    public function getLogDir(): string
+    {
+        return sys_get_temp_dir() . '/nowo-ai-guard-kernel/' . $this->id() . '/log';
+    }
+
+    /**
+     * The ranges file of this kernel.
+     */
+    public function ranges(): string
+    {
+        return self::rangesPath($this->id());
+    }
+
+    protected function configureRoutes(RoutingConfigurator $routes): void
+    {
+        $routes->add('kb_show', '/kb/{page}')->controller([KbController::class, 'show']);
+        $routes->add('api_raw', '/api/raw')->controller([KbController::class, 'raw']);
+        $routes->add('app_home', '/app/home')->controller([PlainController::class, 'page']);
+        $routes->add('health', '/health')->controller([PlainController::class, 'page']);
+        $routes->add('other', '/other')->controller([PlainController::class, 'page']);
+        $routes->add('profiler', '/_profiler/x')->controller([PlainController::class, 'page']);
+    }
+
+    protected function build(ContainerBuilder $container): void
+    {
+        $container->register('test.mock_clock', MockClock::class)->setArguments(['2026-12-17 10:00:00', 'UTC'])->setPublic(true);
+        $container->register('logger', RecordingLogger::class)->setPublic(true);
+        $container->register(KbController::class, KbController::class)->addTag('controller.service_arguments')->setPublic(true);
+        $container->register(PlainController::class, PlainController::class)->addTag('controller.service_arguments')->setPublic(true);
+        $container->register(HostTenants::class, HostTenants::class);
+        $container->register('test.throwing_config', ThrowingConfigProvider::class);
+        if ($this->feature('detector')) {
+            $container->register(HeadlessDetector::class, HeadlessDetector::class)->setAutoconfigured(true);
+        }
+        foreach (['fake_fetcher', 'broken_states'] as $feature) {
+            if ($this->feature($feature)) {
+                $container->setParameter('test.' . $feature, true);
+            }
+        }
+        $container->addCompilerPass(new TestOverridesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -1000);
+    }
+
+    protected function configureContainer(ContainerConfigurator $container): void
+    {
+        $container->extension('framework', [
+            'test'                  => true,
+            'secret'                => 'ai-guard-test',
+            'http_method_override'  => false,
+            'handle_all_throwables' => true,
+            'php_errors'            => ['log' => true],
+            'translator'            => ['fallbacks' => ['en']],
+            'router'                => ['utf8' => true],
+            'messenger'             => $this->feature('messenger') ? ['transports' => ['async' => 'in-memory://'], 'routing' => [RecordAiGuardDecision::class => 'async']] : false,
+        ]);
+        $url = TestDatabase::url();
+        $orm = ['entity_managers' => ['default' => ['connection' => 'default']]];
+        if ($this->feature('named_default')) {
+            $orm['default_entity_manager'] = 'default';
+        }
+        if (!$this->feature('no_doctrine')) {
+            $container->extension('doctrine', $this->host === 'ddd'
+                ? [
+                    'dbal' => ['default_connection' => 'default', 'connections' => ['default' => ['url' => $url], 'guard' => ['url' => $url]]],
+                    'orm'  => ['default_entity_manager' => 'default', 'entity_managers' => ['default' => ['connection' => 'default'], 'guard' => ['connection' => 'guard']]],
+                ]
+                : ['dbal' => ['url' => $url], 'orm' => $orm]);
+        }
+        if ($this->feature('twig')) {
+            $container->extension('twig', ['strict_variables' => true]);
+        }
+        $defaults = [
+            'mode'         => 'enforce',
+            'exempt_paths' => ['^/health$'],
+            'zones'        => [
+                'kb' => ['match' => ['paths' => ['^/kb(/|$)']], 'mode' => 'enforce', 'rules' => [
+                    ['when' => ['class' => 'spoofed_bot'], 'action' => 'block'],
+                    ['when' => ['purpose' => ['training']], 'action' => 'block'],
+                    ['when' => ['class' => 'suspected_automation', 'band' => 'high'], 'action' => 'block'],
+                ]],
+                'api' => ['match' => ['paths' => ['^/api/']], 'mode' => 'enforce', 'response' => 'json', 'rules' => [['when' => ['class' => 'spoofed_bot'], 'action' => 'block']]],
+                'app' => ['match' => ['route_globs' => ['app_*']], 'mode' => 'observe', 'rules' => [['when' => ['purpose' => 'training'], 'action' => 'block', 'dry_run' => true]]],
+            ],
+            'catalog'   => ['snapshot_path' => $this->ranges(), 'outbound' => ['enabled' => true]],
+            'privacy'   => ['ip_hash_secret' => 'test-secret'],
+            'decisions' => ['transport' => $this->feature('messenger') ? 'messenger' : 'terminate'],
+            'doctrine'  => $this->host === 'ddd' ? ['entity_manager' => 'guard', 'mapping' => 'xml'] : ['mapping' => 'attribute'],
+        ];
+        if ($this->feature('no_api_zone')) {
+            unset($defaults['zones']['api']);
+        }
+        if ($this->feature('tenants')) {
+            $defaults['tenant_resolver']        = HostTenants::class;
+            $defaults['tenant_policy_provider'] = HostTenants::class;
+        }
+        $container->extension('nowo_ai_guard', array_replace_recursive($defaults, $this->bundleConfig));
+    }
+
+    private function feature(string $name): bool
+    {
+        return $this->features[$name] ?? false;
+    }
+
+    private function id(): string
+    {
+        return md5(serialize([$this->bundleConfig, $this->features, $this->host, TestDatabase::url()]));
+    }
+}

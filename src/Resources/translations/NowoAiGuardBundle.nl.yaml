@@ -1,0 +1,7 @@
+# NowoAiGuardBundle translations (nl).
+ai_guard:
+  blocked:
+    title: 'Toegang geweigerd'
+    detail: 'Geautomatiseerde toegang tot deze bron is niet toegestaan.'
+    help: 'Bent u een persoon en denkt u dat dit een fout is, neem dan contact op met de beheerder van de site en vermeld de referentie hieronder.'
+    reference: 'Referentie:'

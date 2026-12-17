@@ -1,0 +1,104 @@
+# Installation
+
+## Table of contents
+
+- [Require the package](#require-the-package)
+- [Register the bundles](#register-the-bundles)
+- [Flex recipe](#flex-recipe)
+- [Trusted proxies](#trusted-proxies)
+- [Create the tables](#create-the-tables)
+- [Load the vendor ranges](#load-the-vendor-ranges)
+- [Schedule the commands](#schedule-the-commands)
+- [Start in observe mode](#start-in-observe-mode)
+
+## Require the package
+
+```bash
+composer require nowo-tech/ai-guard-bundle
+# optional
+composer require symfony/messenger    # write decisions from a worker (decisions.transport: messenger)
+```
+
+The package depends on `nowo-tech/ai-crawler-catalog` (the crawler data), `nowo-tech/outbound-url-guard-bundle`
+(safe downloads of the vendor range feeds), `nowo-tech/transaction-doctrine` (write units with replay on deadlock)
+and `twig/extra-bundle` (the blocked page; REQ-TWIG-004).
+
+## Register the bundles
+
+```php
+// config/bundles.php
+return [
+    // ...
+    Nowo\OutboundUrlGuardBundle\NowoOutboundUrlGuardBundle::class => ['all' => true],
+    Nowo\AiGuardBundle\NowoAiGuardBundle::class => ['all' => true],
+];
+```
+
+`NowoOutboundUrlGuardBundle` is required while `catalog.outbound.enabled` is true (the default); the container build
+fails with a clear message when it is missing.
+
+## Flex recipe
+
+The recipe (`.symfony/recipe/nowo-tech/ai-guard-bundle/0.1`) registers both bundles and copies
+`config/packages/nowo_ai_guard.yaml` with every zone commented out: the bundle classifies nothing until you declare a
+zone, and a zone observes until you set `mode: enforce`.
+
+## Trusted proxies
+
+The client address is `Request::getClientIp()`. Behind a load balancer or CDN, configure
+`framework.trusted_proxies` and `trusted_headers`; otherwise every request comes from the proxy and no crawler can be
+verified. The listener logs one warning per process when it sees `X-Forwarded-For` while no trusted proxy is set.
+
+## Create the tables
+
+```bash
+php bin/console doctrine:migrations:diff && php bin/console doctrine:migrations:migrate
+# or, in development
+php bin/console doctrine:schema:update --force
+```
+
+Three tables, prefix `nowo_` by default (`doctrine.table_prefix`):
+
+| Table | Holds | Retention |
+| --- | --- | --- |
+| `nowo_ai_guard_decision` | Notable decisions (anything that is not a plain allow) and a sample of allows | 30 days |
+| `nowo_ai_guard_daily_stat` | Hits per day, zone, tenant, verdict class, operator, purpose, action and would-be action | 400 days |
+| `nowo_ai_guard_catalog_state` | Sync history per range source | newest 50 per source |
+
+The mapping is XML by default (`doctrine.mapping: attribute` for attribute mapping) and is registered on the entity
+manager named by `doctrine.entity_manager` (the default one otherwise). The entities are read-only; the bundle writes
+through DBAL. On MySQL and MariaDB the identifier columns use a binary collation so they compare exactly.
+
+With `decisions.store: none` no table and no Doctrine is needed: decisions only reach events and logs.
+
+## Load the vendor ranges
+
+```bash
+php bin/console nowo:ai-guard:catalog:sync      # downloads every range feed of the catalog
+php bin/console nowo:ai-guard:catalog:status    # ok / degraded per source
+```
+
+Until the first sync, a crawler that names itself is only `declared_bot`: a spoof cannot be proven without ranges.
+Air-gapped hosts set `catalog.outbound.enabled: false` and import each feed by hand:
+
+```bash
+php bin/console nowo:ai-guard:catalog:import https://openai.com/gptbot.json /path/to/gptbot.json
+```
+
+The accepted ranges live in one file per node (`catalog.snapshot_path`, default `var/ai_guard/ranges.json`): run the
+sync on every node, or share the file.
+
+## Schedule the commands
+
+```cron
+17 3 * * *  php bin/console nowo:ai-guard:catalog:sync
+47 3 * * *  php bin/console nowo:ai-guard:purge
+```
+
+Exit codes: `0` ok, `1` failure (a source failed, a store is unreadable), `2` invalid input, `75` CONFLICT_001 (a
+write unit gave up after its replays; run again later).
+
+## Start in observe mode
+
+Declare zones with `mode: observe`, look at `nowo_ai_guard_daily_stat` and the `would_action` column of the decision
+rows for a few days, then switch the zones you trust to `mode: enforce`. See [CONFIGURATION.md](CONFIGURATION.md).

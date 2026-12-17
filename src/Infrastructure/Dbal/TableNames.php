@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\AiGuardBundle\Infrastructure\Dbal;
+
+/**
+ * The bundle's table names with the configured prefix (REQ-ORM-002, default `nowo_`).
+ */
+final readonly class TableNames
+{
+    public const DECISION = 'ai_guard_decision';
+
+    public const DAILY_STAT = 'ai_guard_daily_stat';
+
+    public const CATALOG_STATE = 'ai_guard_catalog_state';
+
+    /**
+     * Creates the table names.
+     */
+    public function __construct(public string $prefix = 'nowo_')
+    {
+    }
+
+    /**
+     * Decision rows.
+     */
+    public function decision(): string
+    {
+        return $this->prefix . self::DECISION;
+    }
+
+    /**
+     * Daily aggregates.
+     */
+    public function dailyStat(): string
+    {
+        return $this->prefix . self::DAILY_STAT;
+    }
+
+    /**
+     * Catalog sync history.
+     */
+    public function catalogState(): string
+    {
+        return $this->prefix . self::CATALOG_STATE;
+    }
+}

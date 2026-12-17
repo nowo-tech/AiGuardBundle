@@ -1,0 +1,56 @@
+# Privacy
+
+## Table of contents
+
+- [What is stored](#what-is-stored)
+- [What is never stored](#what-is-never-stored)
+- [The address hash](#the-address-hash)
+- [Retention](#retention)
+- [Events and logs](#events-and-logs)
+- [Data subject requests](#data-subject-requests)
+
+## What is stored
+
+| Field | Content |
+| --- | --- |
+| `ip_prefix_hash` | 32 hex of HMAC-SHA256 of the client's /24 (IPv4) or /48 (IPv6) network, keyed per month |
+| `key_epoch` | the month of the key (`YYYYMM`) |
+| `ua_hash` | SHA-256 of the User-Agent |
+| `ua_excerpt` | first 256 bytes of the User-Agent, only for bot classes (`verified_bot`, `spoofed_bot`, `declared_bot`, `attributed_agent`); `privacy.store_ua_excerpt: false` disables it |
+| `tenant_ref` | the tenant reference from your resolver |
+| `route_name`, `correlation_id` | route and correlation id of the request |
+| verdict and decision | class, operator, entry, purpose, band, evidence codes, action, would-be action, reason, rule reference |
+
+Aggregates hold no hash, only counts per day, zone, tenant, class, operator, purpose and actions.
+
+## What is never stored
+
+The client address, the full path or query string, cookies, authorization headers, request bodies and the user
+identity. Request headers reach detectors only through an allowlist.
+
+## The address hash
+
+`key = HMAC-SHA256("nowo-ai-guard/ip-prefix/v1/" . YYYYMM, privacy.ip_hash_secret)`;
+`ip_prefix_hash = substr(HMAC-SHA256(prefix, key), 0, 32)`. The prefix (not the address) groups a network; the
+monthly key means rows of different months cannot be linked, and nobody without the secret can test an address
+against a hash. Keep `ip_hash_secret` in the environment; rotating it starts new series.
+
+## Retention
+
+| Data | Default | Setting |
+| --- | --- | --- |
+| Decision rows | 30 days | `retention.decisions_days` (1..365) |
+| Daily aggregates | 400 days | `retention.aggregates_days` (1..3650) |
+| Sync history | newest 50 per source | `retention.catalog_states_per_source` |
+
+`nowo:ai-guard:purge` deletes in chunks; schedule it daily.
+
+## Events and logs
+
+Events carry ids, codes and the tenant-free decision summary; no address, hash or User-Agent. Log messages are static
+with codes in the context.
+
+## Data subject requests
+
+Rows are not linkable to a person: no address, no user id, a monthly-keyed prefix hash. If your organisation still
+needs to erase a tenant's data, delete the rows of its `tenant_ref` from both tables.

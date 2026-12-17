@@ -1,0 +1,20 @@
+framework:
+  secret: '%env(APP_SECRET)%'
+  http_method_override: false
+  handle_all_throwables: true
+  session: false
+  default_locale: en
+  translator:
+    default_path: '%kernel.project_dir%/translations'
+    fallbacks: ['en']
+  assets: ~
+  php_errors:
+    log: true
+  # The demo is reached directly (loopback port of the container). Behind a reverse proxy list its address here, or the
+  # guard classifies the proxy's address (see the bundle docs, "Trusted proxies").
+  # trusted_proxies: '%env(TRUSTED_PROXIES)%'
+  # trusted_headers: ['x-forwarded-for', 'x-forwarded-proto']
+
+when@test:
+  framework:
+    test: true

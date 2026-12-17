@@ -1,0 +1,134 @@
+# REQ-ARCH-002: layer dependencies of src/ checked by Deptrac (strict ruleset, no skipped violations).
+# Run: composer deptrac / make deptrac. Layers follow REQ-ARCH-001; docs/ARCHITECTURE.md explains them.
+deptrac:
+  paths:
+    - ./src
+  exclude_files:
+    - '#.*/src/Resources/.*#'
+  layers:
+    # --- Bundle layers -------------------------------------------------------------------------------------------
+    # Domain: value objects, verdict / decision model, catalog snapshot, policy, ports (SPI), events (plain PHP).
+    - name: Domain
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AiGuardBundle\\Domain\\'
+    # Application: classifier, policy evaluator, request guard, catalog sync / status, purge (no framework).
+    - name: Application
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AiGuardBundle\\Application\\'
+    # UI: the HTTP edge (listener, facts factory, blocked response), the console edge and the attributes.
+    - name: UI
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AiGuardBundle\\Infrastructure\\Symfony\\(Http|Command|Attribute)\\'
+    # DependencyInjection: the composition root (bundle class, configuration tree, policy factory, pass).
+    - name: DependencyInjection
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AiGuardBundle\\(Infrastructure\\Symfony\\DependencyInjection\\|NowoAiGuardBundle$)'
+    # Infrastructure: catalog data, ranges file store, snapshot provider, guarded fetcher, DBAL stores, mapping.
+    - name: Infrastructure
+      collectors:
+        - type: bool
+          must:
+            - type: classLike
+              value: '^Nowo\\AiGuardBundle\\Infrastructure\\'
+          must_not:
+            - type: classLike
+              value: '^Nowo\\AiGuardBundle\\Infrastructure\\Symfony\\'
+    - name: Bridge
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AiGuardBundle\\Bridge\\'
+    # --- Vendor layers -------------------------------------------------------------------------------------------
+    # Framework-free contract packages, listed by name (Domain and Application may use them).
+    - name: Psr
+      collectors:
+        - type: classLike
+          value: '^Psr\\(Clock|Log|EventDispatcher)\\'
+    - name: TransactionContract
+      collectors:
+        - type: classLike
+          value: '^Nowo\\TransactionContract\\'
+    - name: CorrelationContract
+      collectors:
+        - type: classLike
+          value: '^Nowo\\CorrelationContract\\'
+    - name: Catalog
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AiCrawlerCatalog\\'
+    # Framework and library code: Infrastructure, UI, Bridge and DependencyInjection only.
+    - name: SymfonyContracts
+      collectors:
+        - type: classLike
+          value: '^Symfony\\Contracts\\'
+    - name: Symfony
+      collectors:
+        - type: classLike
+          value: '^Symfony\\(Component|Bundle|Bridge)\\'
+    - name: Doctrine
+      collectors:
+        - type: classLike
+          value: '^Doctrine\\'
+    - name: TransactionDoctrine
+      collectors:
+        - type: classLike
+          value: '^Nowo\\TransactionDoctrine\\'
+    - name: OutboundUrlGuard
+      collectors:
+        - type: classLike
+          value: '^Nowo\\OutboundUrlGuardBundle\\'
+    - name: Twig
+      collectors:
+        - type: classLike
+          value: '^Twig\\'
+  ruleset:
+    Domain:
+      - Psr
+    Application:
+      - Domain
+      - Psr
+    Infrastructure:
+      - Domain
+      - Application
+      - Psr
+      - TransactionContract
+      - SymfonyContracts
+      - Symfony
+      - Doctrine
+      - TransactionDoctrine
+      - OutboundUrlGuard
+      - Catalog
+    UI:
+      - Domain
+      - Application
+      - Psr
+      - TransactionContract
+      - CorrelationContract
+      - SymfonyContracts
+      - Symfony
+      - Twig
+    Bridge:
+      - Domain
+      - Application
+      - Psr
+      - Symfony
+    DependencyInjection:
+      - Domain
+      - Application
+      - Infrastructure
+      - UI
+      - Bridge
+      - Psr
+      - TransactionContract
+      - CorrelationContract
+      - SymfonyContracts
+      - Symfony
+      - Doctrine
+      - TransactionDoctrine
+      - OutboundUrlGuard
+      - Catalog
+  # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
+  skip_violations: {}

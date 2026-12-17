@@ -1,0 +1,194 @@
+# Configuration
+
+## Table of contents
+
+- [Full reference](#full-reference)
+- [Modes](#modes)
+- [Zones](#zones)
+- [Rules](#rules)
+- [Allowlist](#allowlist)
+- [Evidence scoring](#evidence-scoring)
+- [Catalog and ranges](#catalog-and-ranges)
+- [Decisions and retention](#decisions-and-retention)
+- [Privacy](#privacy)
+- [Doctrine](#doctrine)
+- [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
+- [Host ports](#host-ports)
+
+The tree is strict: an unknown key, an unknown class, purpose or band, an invalid pattern or a zone id outside
+`[a-z0-9_]{1,64}` fails the container build. The actions `challenge`, `throttle` and `flag` are refused with a
+message naming the release that brings them.
+
+## Full reference
+
+```yaml
+nowo_ai_guard:
+    enabled: true                 # registers the request listener
+    mode: observe                 # off | observe | enforce: global ceiling (runtime setting)
+    exempt_paths: []              # PCRE bodies never classified, e.g. ['^/health$', '^/assets/']
+    zones: {}                     # see below; match order = declaration order
+    allowlist:
+        operators: []             # catalog operator ids, e.g. [acme]
+        operator_groups: [search_engine]
+        purposes: []              # e.g. [user_fetch]
+        cidrs: []                 # your own monitors, e.g. ['192.0.2.0/24']
+    evidence_weights: {}          # code => weight (-3..3), replaces a detector's weight
+    config_provider: ~            # service id: AiGuardConfigProviderInterface (runtime settings)
+    tenant_resolver: ~            # service id: TenantResolverInterface
+    tenant_policy_provider: ~     # service id: TenantPolicyProviderInterface
+    catalog:
+        file: ~                   # another catalog file of the ai-crawler-catalog format
+        snapshot_path: '%kernel.project_dir%/var/ai_guard/ranges.json'
+        max_age_days: 14          # older ranges cannot prove a spoof
+        refresh_seconds: 5        # how often a worker checks the ranges file stamp
+        outbound:
+            enabled: true         # env-only; false = air-gapped (catalog:import only)
+            hosts: []             # env-only; default: the hosts of the catalog sources
+            timeout: 10
+            max_bytes: 1048576
+            max_change_ratio: 0.5 # refuse a feed whose prefix count changes by more than 50 %
+    decisions:
+        store: dbal               # dbal | none
+        transport: terminate      # terminate | messenger
+        sample_rate: 0.0          # share of plain allows stored as rows (runtime setting)
+        event_sample_rate: 0.01   # share of unknown verdicts dispatched as events (runtime setting)
+    retention:
+        decisions_days: 30        # runtime setting
+        aggregates_days: 400      # runtime setting
+        catalog_states_per_source: 50
+    privacy:
+        ip_hash_secret: '%kernel.secret%'   # env-only secret
+        store_ua_excerpt: true    # 256 bytes of the User-Agent, bot classes only
+    doctrine:
+        entity_manager: ~         # default entity manager
+        table_prefix: nowo_       # [a-z0-9_]{0,32}
+        mapping: xml              # xml | attribute
+    write_unit:
+        max_attempts: 3           # replays after a deadlock / lock wait / serialization failure
+```
+
+## Modes
+
+| Mode | Classifies | Records | Acts |
+| --- | --- | --- | --- |
+| `off` | no | nothing | never |
+| `observe` | yes | aggregates + notable rows with `would_action` | never (an interrupting action becomes `log`) |
+| `enforce` | yes | aggregates + notable rows | yes |
+
+The effective mode of a request is the lowest of the global `mode`, the zone's `mode` and, for a tenant, the tenant
+override. A zone's own `mode` defaults to `observe`: **set `mode: enforce` on every zone that must block.**
+
+## Zones
+
+```yaml
+zones:
+    docs:
+        match:
+            paths: ['^/docs(/|$)']   # PCRE bodies (any matches)
+            route_globs: ['help_*']  # route-name globs
+            hosts: ['docs.*']        # host globs, case-insensitive
+        mode: enforce
+        default_action: allow        # when no rule matches
+        response: auto               # auto (JSON when the client prefers it) | html | json
+        fail_closed: false           # env-only: block when classification fails (enforce only)
+        allow_evidence_block: false  # env-only: let evidence alone block
+        tenant_overridable: [allow, log, block]
+        scoring: { prior: 0.05, medium_at: 0.5, high_at: 0.85 }
+        rules: []
+    default:                         # optional: requests no zone matched (off when not declared)
+        mode: observe
+```
+
+A request belongs to the zone of its controller's `#[AiGuardZone('id')]` (method first, then class), otherwise to the
+first zone whose matcher matches, otherwise to `default`. Paths in `exempt_paths`, `/_wdt` and `/_profiler`, and
+sub-requests are never classified. An attribute naming an undeclared zone fails the build.
+
+## Rules
+
+```yaml
+rules:
+    - { when: { class: spoofed_bot }, action: block }
+    - { when: { purpose: [training, archive], verified: true }, action: block }
+    - { when: { class: suspected_automation, band: high }, action: block }
+    - { when: { operator: acme, method: [GET, HEAD] }, action: log, dry_run: true }
+```
+
+First match wins. Every `when` key is optional, accepts a value or a list, and all given keys must match:
+
+| Key | Values |
+| --- | --- |
+| `class` | `verified_bot`, `spoofed_bot`, `declared_bot`, `attributed_agent`, `suspected_automation`, `unknown` (`verified_agent` is reserved for signed agents, not produced in 0.1) |
+| `purpose` | `training`, `search`, `user_fetch`, `agent`, `assistant_api`, `archive`, `ads`, `unknown` |
+| `band` | `low`, `medium`, `high` |
+| `operator`, `operator_group`, `entry` | catalog ids (`operator_group`: `ai`, `search_engine`, `archive`) |
+| `verified`, `authenticated` | `true` / `false` |
+| `method` | HTTP methods |
+| `tenant` | tenant references from your resolver |
+
+Safety rules applied after the match: an evidence-only verdict (`suspected_automation`, `unknown`) that would be
+blocked is logged instead (`evidence_downgrade`) unless `allow_evidence_block`; an authenticated request is never
+interrupted on evidence (`authenticated_downgrade`). The allowlist and tenant rules never apply to a spoofed crawler.
+
+## Allowlist
+
+Checked before the zone rules: a match allows the request (`reason_code: allowlisted`). Search engines are allowlisted
+by default (`operator_groups: [search_engine]`); set `operator_groups: []` to treat them like any crawler.
+
+## Evidence scoring
+
+Requests that no catalog token explains are scored: `score = sigmoid(logit(prior) + Σ weights)`, where only the
+strongest signal of each correlation group counts. `medium_at` and `high_at` set the bands; `low` stays `unknown`.
+Built-in evidence: `UA_CONFLICT` (tokens of two operators); your detectors add more (see
+[USAGE.md](USAGE.md#evidence-detectors)). `evidence_weights` overrides a code's weight (-3..3).
+
+## Catalog and ranges
+
+The catalog data is read from the `nowo-tech/ai-crawler-catalog` package (or `catalog.file`). Ranges accepted by a
+sync or an import are written atomically to `snapshot_path`; each worker re-reads it when its stamp changes (checked at
+most every `refresh_seconds`). Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
+is refused when it is empty, has a network broader than /8 (IPv4) or /16 (IPv6), or changes its prefix count by more
+than `max_change_ratio`.
+
+## Decisions and retention
+
+- `store: dbal` writes rows and aggregates through the bundle's connection; `none` keeps nothing.
+- `transport: terminate` writes after the response is sent; `messenger` dispatches a `RecordAiGuardDecision` message
+  on `kernel.terminate` (route it to an async transport). A redelivered message never duplicates a row.
+- A row is stored for every notable decision (anything but a plain allow) and for `sample_rate` of the allows.
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md). `ip_hash_secret` must be a secret from the environment; rotating it starts new hash
+series.
+
+## Doctrine
+
+`entity_manager` selects the manager (and its connection) for the tables; `table_prefix` applies to tables and
+indexes; `mapping` picks XML (default; no attribute scanning of the bundle) or attributes.
+
+## Runtime settings (REQ-RUNTIME-004)
+
+`AiGuardSettings::DECLARED` lists the settings a host may manage at runtime (for example from a database settings
+screen) through `config_provider`; everything else is configuration only (env-only keys are marked above).
+
+| Key | Type | Default |
+| --- | --- | --- |
+| `mode` | `off` / `observe` / `enforce` | `observe` |
+| `zone_modes` | map zone id → mode | `{}` (configured modes) |
+| `decisions.sample_rate` | float 0..1 | `0.0` |
+| `decisions.event_sample_rate` | float 0..1 | `0.01` |
+| `retention.decisions_days` | int 1..365 | `30` |
+| `retention.aggregates_days` | int 1..3650 | `400` |
+
+Values are clamped. The provider is called on every classified request: it must answer from memory (cache what it
+reads; no query on the hot path). If it throws, the request is allowed and the error logged.
+
+## Host ports
+
+| Key | Interface | Default |
+| --- | --- | --- |
+| `config_provider` | `Domain\Port\AiGuardConfigProviderInterface` | the configured values |
+| `tenant_resolver` | `Domain\Port\TenantResolverInterface` | no tenant |
+| `tenant_policy_provider` | `Domain\Port\TenantPolicyProviderInterface` | the instance policy for every tenant |
+
+See [USAGE.md](USAGE.md#tenants).

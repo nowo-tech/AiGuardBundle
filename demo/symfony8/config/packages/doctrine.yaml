@@ -1,0 +1,9 @@
+doctrine:
+    dbal:
+        url: '%env(resolve:DATABASE_URL)%'
+    orm:
+        validate_xml_mapping: true
+        naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
+        # No auto mapping and no entity of the demo: AiGuard prepends the (read-only) mapping of its decision, daily
+        # statistics and catalog state tables on the default entity manager.
+        auto_mapping: false

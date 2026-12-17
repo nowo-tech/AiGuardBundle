@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\AiGuardBundle\Application;
+
+use Nowo\AiGuardBundle\Domain\Event\AiPolicyEnforced;
+use Nowo\AiGuardBundle\Domain\Event\AiTrafficClassified;
+use Nowo\AiGuardBundle\Domain\Model\Action;
+use Nowo\AiGuardBundle\Domain\Model\Band;
+use Nowo\AiGuardBundle\Domain\Model\Confidence;
+use Nowo\AiGuardBundle\Domain\Model\Decision;
+use Nowo\AiGuardBundle\Domain\Model\DecisionId;
+use Nowo\AiGuardBundle\Domain\Model\Mode;
+use Nowo\AiGuardBundle\Domain\Model\Purpose;
+use Nowo\AiGuardBundle\Domain\Model\ReasonCode;
+use Nowo\AiGuardBundle\Domain\Model\RequestFacts;
+use Nowo\AiGuardBundle\Domain\Model\Stage;
+use Nowo\AiGuardBundle\Domain\Model\TenantRef;
+use Nowo\AiGuardBundle\Domain\Model\Verdict;
+use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
+use Nowo\AiGuardBundle\Domain\Policy\PolicySet;
+use Nowo\AiGuardBundle\Domain\Policy\Zone;
+use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\CatalogSnapshotProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\IdGeneratorInterface;
+use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\TenantResolverInterface;
+use Psr\Clock\ClockInterface;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Throwable;
+
+/**
+ * The request-path use case (contract sections 4, 9, 10, 14.7): settings → exempt / zone / mode → tenant → classify →
+ * evaluate → events. No database, no network, no lock: the catalog comes from the in-memory snapshot, settings and
+ * tenant overrides from their ports. An internal error allows the request (fail-open) unless the zone is
+ * `fail_closed` and enforcing. Stateless: everything it learns is returned.
+ */
+final readonly class GuardRequest
+{
+    /**
+     * Creates the guard request.
+     */
+    public function __construct(
+        private PolicySet $policy,
+        private AiGuardConfigProviderInterface $config,
+        private CatalogSnapshotProviderInterface $snapshots,
+        private RequestClassifier $classifier,
+        private PolicyEvaluator $evaluator,
+        private TenantResolverInterface $tenants,
+        private TenantPolicyProviderInterface $tenantPolicies,
+        private IdGeneratorInterface $ids,
+        private DecisionRecordFactory $records,
+        private Sampler $sampler,
+        private EventDispatcherInterface $events,
+        private ClockInterface $clock,
+        private LoggerInterface $logger = new NullLogger(),
+    ) {
+    }
+
+    /**
+     * Guards one request; null when it is not classified (global mode off, exempt path, zone off).
+     *
+     * @param bool $simulate classify and decide without events (the console simulator)
+     */
+    public function guard(RequestFacts $facts, bool $simulate = false): ?GuardOutcome
+    {
+        $settings = $this->config->settings();
+        if ($settings->mode === Mode::Off || $this->policy->isExempt($facts->path)) {
+            return null;
+        }
+        $zone = $this->policy->zoneFor($facts->path, $facts->routeName, $facts->host, $facts->controller);
+        $mode = $settings->modeOf($zone->id->value, $zone->mode);
+        if ($mode === Mode::Off) {
+            return null;
+        }
+        $id = $this->ids->decisionId();
+
+        try {
+            $facts    = $facts->withTenant($this->tenants->resolve($facts));
+            $override = $facts->tenant instanceof TenantRef ? $this->tenantPolicies->forTenant($facts->tenant, $zone->id) : null;
+            $verdict  = $this->classifier->classify($facts, $this->snapshots->current(), $zone->scoring);
+            $decision = $this->evaluator->evaluate($id, $zone, $mode, $verdict, $facts, $this->policy->allowlist, $override);
+        } catch (Throwable $exception) {
+            $decision = $this->failed($id, $zone, $mode, $exception);
+        }
+        if (!$simulate) {
+            $this->dispatch($decision, $settings->eventSampleRate);
+        }
+
+        return new GuardOutcome($decision, $zone, $this->records->build($decision, $facts, $settings->sampleRate));
+    }
+
+    /**
+     * The decision when classification failed: allow and alert, or block in an enforcing `fail_closed` zone.
+     */
+    private function failed(DecisionId $id, Zone $zone, Mode $mode, Throwable $exception): Decision
+    {
+        $this->logger->error('AI guard classification failed.', ['zone' => $zone->id->value, 'exception' => $exception::class]);
+        $verdict = new Verdict(VerdictClass::Unknown, null, null, null, Purpose::Unknown, new Confidence(0.0, Band::Low), ['ERROR'], Stage::Edge, 'unavailable', $this->clock->now());
+        if ($zone->failClosed) {
+            return new Decision($id, $zone->id, $verdict, $mode, $mode === Mode::Enforce ? Action::Block : Action::Log, Action::Block, ReasonCode::FailClosed, 'error');
+        }
+
+        return new Decision($id, $zone->id, $verdict, $mode, Action::Allow, Action::Allow, ReasonCode::FailOpen, 'error');
+    }
+
+    /**
+     * Dispatches the events of a final decision (ids and codes only).
+     */
+    private function dispatch(Decision $decision, float $eventSampleRate): void
+    {
+        $verdict = $decision->verdict;
+        if ($verdict->class !== VerdictClass::Unknown || $this->sampler->hit($eventSampleRate)) {
+            $this->events->dispatch(new AiTrafficClassified($decision->id, $decision->zone, $verdict->class, $verdict->entryId, $verdict->operatorId, $verdict->purpose, $verdict->confidence->band, $decision->action, $verdict->catalogVersion));
+        }
+        if ($decision->action->interrupts() || $decision->wouldAction->interrupts()) {
+            $this->events->dispatch(new AiPolicyEnforced($decision->id, $decision->zone, $decision->mode, $decision->action, $decision->wouldAction, $decision->reason, $decision->ruleRef));
+        }
+    }
+}

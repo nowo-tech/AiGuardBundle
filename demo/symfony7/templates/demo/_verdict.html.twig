@@ -1,0 +1,21 @@
+{#- The verdict of the current request, read from the request attribute the AI guard sets (see DemoController::verdict). -#}
+{% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Verdict of this request', intro: 'What the guard concluded about the request that fetched this page: who it says it is, whether the operator ranges confirm it, for what purpose, how sure, and which signals led there.', kind: 'content', testid: 'verdict', verdict: verdict} %}
+    {% block section_body %}
+        {% if verdict is null %}
+            <p class="nowo-ui-muted" data-testid="verdict-none">Not classified: the guard is off for this request.</p>
+        {% else %}
+            <table class="nowo-ui-data-table">
+                <tbody>
+                    <tr><th scope="row">Class</th><td data-testid="verdict-class"><span class="nowo-ui-badge">{{ verdict.class }}</span></td></tr>
+                    <tr><th scope="row">Operator</th><td data-testid="verdict-operator">{{ verdict.operator ?? '-' }}</td></tr>
+                    <tr><th scope="row">Catalog entry</th><td>{{ verdict.entry ?? '-' }}</td></tr>
+                    <tr><th scope="row">Purpose</th><td data-testid="verdict-purpose">{{ verdict.purpose }}</td></tr>
+                    <tr><th scope="row">Confidence</th><td data-testid="verdict-band">{{ verdict.band }} ({{ verdict.score|number_format(2) }})</td></tr>
+                    <tr><th scope="row">Verified</th><td>{{ verdict.verified ? 'yes' : 'no' }}</td></tr>
+                    <tr><th scope="row">Evidence</th><td data-testid="verdict-evidence">{% if verdict.evidence is empty %}-{% else %}{% for code in verdict.evidence %}<code class="nowo-ui-code">{{ code }}</code> {% endfor %}{% endif %}</td></tr>
+                    <tr><th scope="row">Catalog version</th><td>{{ verdict.catalog }}</td></tr>
+                </tbody>
+            </table>
+        {% endif %}
+    {% endblock %}
+{% endembed %}

@@ -1,0 +1,7 @@
+# NowoAiGuardBundle translations (gl).
+ai_guard:
+  blocked:
+    title: 'Acceso denegado'
+    detail: 'Non se permite o acceso automatizado a este recurso.'
+    help: 'Se es unha persoa e cres que é un erro, contacta co responsable do sitio e indica a referencia seguinte.'
+    reference: 'Referencia:'

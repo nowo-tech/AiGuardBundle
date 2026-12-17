@@ -1,0 +1,7 @@
+# NowoAiGuardBundle translations (eu).
+ai_guard:
+  blocked:
+    title: 'Sarbidea ukatuta'
+    detail: 'Ez da baimentzen baliabide honetara sarbide automatizatua.'
+    help: 'Pertsona bat bazara eta akats bat dela uste baduzu, jarri harremanetan gunearen arduradunarekin eta adierazi beheko erreferentzia.'
+    reference: 'Erreferentzia:'

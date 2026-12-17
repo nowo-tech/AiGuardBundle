@@ -1,0 +1,3 @@
+  * Create the tables nowo_ai_guard_decision, nowo_ai_guard_daily_stat and nowo_ai_guard_catalog_state: <info>php bin/console doctrine:migrations:diff</> (or doctrine:schema:update)
+  * Declare your zones in <comment>config/packages/nowo_ai_guard.yaml</> (the bundle observes only; nothing is blocked until a zone is enforced)
+  * Schedule <info>php bin/console nowo:ai-guard:catalog:sync</> daily and <info>nowo:ai-guard:purge</> nightly; check with <info>nowo:ai-guard:catalog:status</>

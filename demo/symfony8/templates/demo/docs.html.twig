@@ -1,0 +1,21 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block nowo_ui_page_header %}
+    {{ include(nowo_ui_partial('page_header'), {title: title, intro: 'Knowledge base (zone docs, enforce).'}) }}
+{% endblock %}
+
+{% block body %}
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: title, kind: 'content', testid: 'docs-page', text: text, pages: pages} %}
+        {% block section_body %}
+            <p data-testid="docs-text">{{ text }}</p>
+            <ul class="nowo-ui-list">
+                {% for slug, page in pages %}
+                    <li><a class="nowo-ui-link" href="{{ path('docs_show', {page: slug}) }}">{{ page[0] }}</a></li>
+                {% endfor %}
+            </ul>
+        {% endblock %}
+    {% endembed %}
+    {% include 'demo/_verdict.html.twig' with {verdict: verdict} only %}
+{% endblock %}
