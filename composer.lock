@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fcf5441c21713d56eb23693cd5f3147f",
+    "content-hash": "1874a16711736f52a63e008d6a8873d0",
     "packages": [
         {
             "name": "doctrine/collections",
@@ -951,16 +951,16 @@
         },
         {
             "name": "nowo-tech/ai-crawler-catalog",
-            "version": "dev-feat/catalog-0.1.0",
+            "version": "v0.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/ai-crawler-catalog.git",
-                "reference": "a2765fe1fbc02b1d733513ea27f983b10aaf3169"
+                "reference": "ca576cec81ba06a622455d8eac9a8bae43cf1c22"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/ai-crawler-catalog/zipball/a2765fe1fbc02b1d733513ea27f983b10aaf3169",
-                "reference": "a2765fe1fbc02b1d733513ea27f983b10aaf3169",
+                "url": "https://api.github.com/repos/nowo-tech/ai-crawler-catalog/zipball/ca576cec81ba06a622455d8eac9a8bae43cf1c22",
+                "reference": "ca576cec81ba06a622455d8eac9a8bae43cf1c22",
                 "shasum": ""
             },
             "require": {
@@ -989,66 +989,7 @@
                     "Nowo\\AiCrawlerCatalog\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Nowo\\AiCrawlerCatalog\\Tests\\": "tests/"
-                }
-            },
-            "archive": {
-                "exclude": [
-                    "/.cursor",
-                    "/.cursorignore",
-                    "/.githooks",
-                    "/.github",
-                    "/.php-cs-fixer.dist.php",
-                    "/.scripts",
-                    "/.scrutinizer.yml",
-                    "/.specify",
-                    "/Dockerfile",
-                    "/Makefile",
-                    "/docker-compose.yml",
-                    "/igor.json",
-                    "/phpstan.neon.dist",
-                    "/phpunit.xml.dist",
-                    "/rector.php",
-                    "/specs",
-                    "/tests"
-                ]
-            },
-            "scripts": {
-                "test": [
-                    "phpunit --colors=always"
-                ],
-                "test-coverage": [
-                    "phpunit --colors=always --coverage-clover coverage.xml --coverage-text"
-                ],
-                "cs-check": [
-                    "php-cs-fixer fix --dry-run --diff --config=.php-cs-fixer.dist.php"
-                ],
-                "cs-fix": [
-                    "php-cs-fixer fix --config=.php-cs-fixer.dist.php"
-                ],
-                "rector": [
-                    "rector process"
-                ],
-                "rector-dry": [
-                    "rector process --dry-run --no-progress-bar"
-                ],
-                "phpstan": [
-                    "phpstan analyse --memory-limit=512M --no-progress"
-                ],
-                "igor": [
-                    "igor-php --no-agent ."
-                ],
-                "validate-data": [
-                    "phpunit --colors=always --filter CatalogDataTest"
-                ],
-                "qa": [
-                    "@cs-check",
-                    "@phpstan",
-                    "@test"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -1077,12 +1018,19 @@
                 "user-agent"
             ],
             "support": {
-                "issues": "https://github.com/nowo-tech/ai-crawler-catalog/issues",
-                "source": "https://github.com/nowo-tech/ai-crawler-catalog",
+                "changelog": "https://github.com/nowo-tech/ai-crawler-catalog/blob/main/docs/CHANGELOG.md",
                 "docs": "https://github.com/nowo-tech/ai-crawler-catalog/tree/main/docs",
-                "changelog": "https://github.com/nowo-tech/ai-crawler-catalog/blob/main/docs/CHANGELOG.md"
+                "issues": "https://github.com/nowo-tech/ai-crawler-catalog/issues",
+                "source": "https://github.com/nowo-tech/ai-crawler-catalog"
             },
-            "time": "2026-12-17T10:09:33+00:00"
+            "funding": [
+                {
+                    "url": "https://github.com/HecFranco",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-12-17T11:40:42+00:00",
+            "published-time": "2026-12-17T15:05:15+00:00"
         },
         {
             "name": "nowo-tech/correlation-contract",
@@ -9813,18 +9761,9 @@
             "published-time": "2025-11-17T20:04:52+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "nowo-tech/ai-crawler-catalog",
-            "version": "dev-feat/catalog-0.1.0",
-            "alias": "0.1.0",
-            "alias_normalized": "0.1.0.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "nowo-tech/ai-crawler-catalog": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   transport, `nowo:ai-guard:purge`, privacy-preserving prefix hashes with a monthly key.
 - Events `AiTrafficClassified`, `AiPolicyEnforced`, `AiCatalogUpdated`, `AiCatalogSyncFailed`; evidence detectors
   (`#[AsAiGuardDetector]`); ports for runtime settings, tenants and per-tenant policy.
+- Requires `nowo-tech/ai-crawler-catalog` `^0.1` from Packagist (catalog 0.1.0).
 - `nowo:ai-guard:classify` to simulate a request.
 - Hardening from the pre-release audit: zone and exempt patterns match the percent-decoded path; IPv4-mapped IPv6
   clients are unmapped; an extra User-Agent token without ranges cannot hide a spoof; a failing settings provider

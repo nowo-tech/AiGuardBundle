@@ -1260,7 +1260,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         default_action?: "allow"|"log"|"block"|Param, // Default: "allow"
  *         response?: "auto"|"html"|"json"|Param, // Blocked response: auto (JSON when preferred), html or json. // Default: "auto"
  *         fail_closed?: bool|Param, // Env-only. Block when classification fails (enforce only). // Default: false
- *         allow_evidence_block?: bool|Param, // Env-only. Let evidence alone block (risky). // Default: false
+ *         allow_evidence_block?: bool|Param, // Refused until the identity stage (0.4): evidence alone never blocks at the edge. // Default: false
  *         tenant_overridable?: list<"allow"|"log"|"block"|Param>,
  *         scoring?: array{
  *             prior?: float|Param, // Default: 0.05
@@ -1278,7 +1278,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *                 method?: Param|string|list<scalar|Param|null>,
  *                 tenant?: Param|string|list<scalar|Param|null>,
  *                 verified?: bool|Param|null, // Default: null
- *                 authenticated?: bool|Param|null, // Default: null
+ *                 authenticated?: bool|Param|null, // Refused until the identity stage (0.4): the edge runs before the firewall and cannot see the principal. // Default: null
  *             },
  *             action?: scalar|Param|null,
  *             dry_run?: bool|Param, // Log what the rule would do. // Default: false

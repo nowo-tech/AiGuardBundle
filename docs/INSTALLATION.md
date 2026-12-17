@@ -19,9 +19,9 @@ composer require nowo-tech/ai-guard-bundle
 composer require symfony/messenger    # write decisions from a worker (decisions.transport: messenger)
 ```
 
-The package depends on `nowo-tech/ai-crawler-catalog` (the crawler data), `nowo-tech/outbound-url-guard-bundle`
-(safe downloads of the vendor range feeds), `nowo-tech/transaction-doctrine` (write units with replay on deadlock)
-and `twig/extra-bundle` (the blocked page; REQ-TWIG-004).
+The package depends on `nowo-tech/ai-crawler-catalog` `^0.1` (the crawler data),
+`nowo-tech/outbound-url-guard-bundle` (safe downloads of the vendor range feeds), `nowo-tech/transaction-doctrine`
+(write units with replay on deadlock) and `twig/extra-bundle` (the blocked page; REQ-TWIG-004).
 
 ## Register the bundles
 

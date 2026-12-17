@@ -10,7 +10,6 @@
         "doctrine/dbal": "^4.0",
         "doctrine/doctrine-bundle": "^2.13 || ^3.0",
         "doctrine/orm": "^3.7",
-        "nowo-tech/ai-crawler-catalog": "dev-feat/catalog-0.1.0 as 0.1.0",
         "nowo-tech/ai-guard-bundle": "@dev",
         "nowo-tech/outbound-url-guard-bundle": "^1.6",
         "nowo-tech/ui-kit-bundle": "^2.74",
@@ -69,10 +68,6 @@
         "symfony/symfony": "*"
     },
     "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/nowo-tech/ai-crawler-catalog"
-        },
         {
             "type": "path",
             "url": "/var/ai-guard-bundle",
