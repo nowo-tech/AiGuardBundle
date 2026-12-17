@@ -1,0 +1,39 @@
+# AI traffic guard: three zones with three policies (see the home page of the demo).
+nowo_ai_guard:
+    mode: enforce
+    exempt_paths: ['^/health$']
+    zones:
+        # Knowledge base: enforced. A spoofed crawler claim, any training crawler and highly suspected automation are blocked.
+        docs:
+            match:
+                paths: ['^/docs(/|$)']
+            mode: enforce
+            rules:
+                - { when: { class: spoofed_bot }, action: block }
+                - { when: { purpose: training }, action: block }
+                - { when: { class: suspected_automation, band: high }, action: block }
+        # API: enforced (a zone's own mode defaults to observe). Spoofed claims only, answered as application/problem+json.
+        api:
+            match:
+                paths: ['^/api/']
+            mode: enforce
+            response: json
+            rules:
+                - { when: { class: spoofed_bot }, action: block }
+        # The app: observe only. The rule logs what it WOULD do (dry_run), nothing is refused.
+        app:
+            match:
+                route_globs: ['app_*']
+            mode: observe
+            rules:
+                - { when: { purpose: training }, action: block, dry_run: true }
+        # Everything else (home, decisions page): classified and logged only.
+        default:
+            mode: observe
+    catalog:
+        outbound:
+            enabled: false   # air-gapped: the ranges are loaded with `nowo:ai-guard:catalog:import` (make ranges)
+    decisions:
+        store: dbal
+    privacy:
+        ip_hash_secret: '%env(AI_GUARD_IP_SECRET)%'

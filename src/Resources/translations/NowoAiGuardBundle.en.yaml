@@ -1,0 +1,7 @@
+# NowoAiGuardBundle translations (en).
+ai_guard:
+  blocked:
+    title: 'Access refused'
+    detail: 'Automated access to this resource is not allowed.'
+    help: 'If you are a person and think this is a mistake, contact the site owner and quote the reference below.'
+    reference: 'Reference:'

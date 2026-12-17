@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>ai_guard_decision (the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardDecision" table="ai_guard_decision" read-only="true">
+        <indexes>
+            <index name="ai_guard_decision_created_idx" columns="created_at"/>
+            <index name="ai_guard_decision_zone_idx" columns="zone,created_at"/>
+        </indexes>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="createdAt" type="datetime_immutable" column="created_at"/>
+        <field name="keyEpoch" type="string" column="key_epoch" length="6"/>
+        <field name="zone" type="string" column="zone" length="64"/>
+        <field name="tenantRef" type="string" column="tenant_ref" length="128" nullable="true"/>
+        <field name="verdictClass" type="string" column="verdict_class" length="32"/>
+        <field name="operatorId" type="string" column="operator_id" length="64" nullable="true"/>
+        <field name="entryId" type="string" column="entry_id" length="64" nullable="true"/>
+        <field name="purpose" type="string" column="purpose" length="32"/>
+        <field name="band" type="string" column="band" length="8"/>
+        <field name="action" type="string" column="action" length="16"/>
+        <field name="wouldAction" type="string" column="would_action" length="16"/>
+        <field name="reasonCode" type="string" column="reason_code" length="32"/>
+        <field name="ruleRef" type="string" column="rule_ref" length="64"/>
+        <field name="evidence" type="text" column="evidence"/>
+        <field name="ipPrefixHash" type="string" column="ip_prefix_hash" length="32"/>
+        <field name="uaHash" type="string" column="ua_hash" length="64"/>
+        <field name="uaExcerpt" type="string" column="ua_excerpt" length="256" nullable="true"/>
+        <field name="routeName" type="string" column="route_name" length="255" nullable="true"/>
+        <field name="correlationId" type="string" column="correlation_id" length="64" nullable="true"/>
+        <field name="catalogVersion" type="string" column="catalog_version" length="64"/>
+    </entity>
+</doctrine-mapping>

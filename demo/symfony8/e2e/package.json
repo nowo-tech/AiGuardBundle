@@ -1,0 +1,13 @@
+{
+  "name": "nowo-ai-guard-demo-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright e2e for the AI Guard Bundle demo (REQ-DEMO-013)",
+  "scripts": {
+    "test": "playwright test --project=chromium",
+    "install-browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

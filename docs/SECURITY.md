@@ -1,0 +1,163 @@
+# Security
+
+## Table of contents
+
+- [Scope](#scope)
+- [Attack surface](#attack-surface)
+- [Threat model](#threat-model)
+- [Mitigations](#mitigations)
+  - [Spoofing and the allowlist](#spoofing-and-the-allowlist)
+  - [Client address](#client-address)
+  - [Outbound downloads](#outbound-downloads)
+  - [Feed poisoning](#feed-poisoning)
+  - [Failure behaviour](#failure-behaviour)
+  - [Exact identifiers](#exact-identifiers)
+- [Secrets and cryptography](#secrets-and-cryptography)
+- [Logging](#logging)
+- [Permissions and exposure](#permissions-and-exposure)
+- [Limits, DoS and timeouts](#limits-dos-and-timeouts)
+- [CSRF and admin UI](#csrf-and-admin-ui)
+- [Dependency and updates](#dependency-and-updates)
+- [Residual risks](#residual-risks)
+- [Release security checklist (12.4.1)](#release-security-checklist-1241)
+- [Reporting](#reporting)
+
+## Scope
+
+AiGuardBundle 0.1: the request listener (classification and policy), the 403 responses, the catalog sync / import
+commands (outbound HTTPS downloads), the DBAL stores and the console. No HTTP endpoint and no admin UI.
+
+## Attack surface
+
+| Surface | Input | Trust |
+| --- | --- | --- |
+| Every request in a zone | User-Agent, client address (via trusted proxies), method, host, path, allowlisted headers | hostile |
+| Range feeds | JSON downloaded from the catalog's vendor URLs | third party |
+| `catalog:import` | a local file chosen by an operator | operator |
+| Catalog data | the `ai-crawler-catalog` package (or `catalog.file`) | supply chain |
+| Configuration and host ports | YAML and host services | trusted |
+
+## Threat model
+
+| Threat | Effect | Mitigation |
+| --- | --- | --- |
+| A scraper copies a search-engine or AI crawler User-Agent | bypass of allow rules | ranges verify the claim; spoofs are `spoofed_bot` and never allowlisted |
+| Forged `X-Forwarded-For` | spoofing a verified address | only `Request::getClientIp()` with the host's trusted proxies; warning when XFF arrives without trusted proxies |
+| Poisoned or hijacked range feed (broad networks) | crawlers from anywhere verified | https + host allowlist + DNS pinning + no redirects; /8 and /16 floor; change-ratio gate; previous ranges kept |
+| Huge or slow feed | memory or time exhaustion in the sync | 1 MiB streaming cap, 10 s timeout, 50 000-prefix cap, JSON depth 8 |
+| SSRF through a configured feed URL | requests to internal hosts | OutboundUrlGuard (private / reserved ranges refused, DNS pinned) and the host allowlist |
+| Catastrophic regex in a User-Agent | CPU exhaustion | one compiled alternation of literal tokens with word boundaries; no user-supplied pattern at request time |
+| Blocking real users on weak evidence | availability | evidence alone never blocks (`allow_evidence_block` and `authenticated` conditions refused until 0.4); observe mode default |
+| Guard error | outage | fail open with an error log (fail closed only when the zone opts in) |
+| Cached 403 served to humans | availability | `Cache-Control: no-store, private` |
+| Linking stored rows to people | privacy | prefix hash with a monthly key, no address, see [PRIVACY.md](PRIVACY.md) |
+
+## Mitigations
+
+### Spoofing and the allowlist
+
+Verification needs the User-Agent token **and** an address inside the operator's published ranges. The allowlist and
+tenant overrides are evaluated only for non-spoofed verdicts. Ranges older than `max_age_days` stop proving a spoof
+(they become `declared_bot`) rather than verifying anything.
+
+### Client address
+
+The bundle never reads forwarding headers itself. Configure `framework.trusted_proxies`; the listener warns once per
+process when `X-Forwarded-For` is present and no trusted proxy is configured. IPv4-mapped IPv6 addresses
+(`::ffff:a.b.c.d`) are unmapped before any range check or hashing.
+
+### Paths and hosts
+
+Zone and exempt patterns see the percent-decoded path the router matches, so an encoded spelling (`/%6Bb/x`) cannot
+reach a controller outside its zone. `route_globs` and `#[AiGuardZone]` follow the matched route and are the safer
+choice. Host-matched zones need `framework.trusted_hosts`. Shared caches in front of the application bypass the guard
+for cached responses.
+
+### Outbound downloads
+
+`GuardedRangesFetcher`: https only, host allowlist (`catalog.outbound.hosts`, default the catalog's hosts),
+`OutboundUrlGuardInterface::httpClientOptions()` (DNS resolved once and pinned, private ranges refused),
+`max_redirects: 0`, non-200 refused, streamed body capped at `max_bytes`. `catalog.outbound.enabled: false` disables
+every download.
+
+### Feed poisoning
+
+`RangesParser` (strict JSON, depth 8, at most 50 000 prefixes, valid CIDR only) and `PlausibilityGate` (not empty, no
+network broader than /8 or /16, prefix count and covered address space change within `max_change_ratio`, a first
+downloaded feed covering at most a /6 of IPv4 or a /32 of IPv6; a manual import lifts only the first-feed cap). A
+refused feed keeps the previous accepted ranges and is reported as `degraded`. An operator who has checked a vendor
+expansion accepts it with `catalog:import --accept-change`, which skips only the change-ratio checks (parsing, the
+empty check and the /8 or /16 floor stay).
+
+### Failure behaviour
+
+Every exception inside the guard is caught: the request is allowed and an error is logged (`fail_open`), unless the
+zone is enforcing with `fail_closed: true` (`AIG_002`). When the runtime settings provider fails, the configured
+values apply (zones, modes and `fail_closed` stay in force). A throwing event listener or a record that cannot be
+built is logged and never changes the decision. Writing a decision after the response never affects it. A runtime
+settings provider backed by a database must audit its own changes: the bundle trusts what it returns.
+
+### Exact identifiers
+
+Zone, tenant, class, operator, action and hash columns use binary collations on MySQL / MariaDB, so look-alike or
+case-variant values never collapse into one aggregate.
+
+## Secrets and cryptography
+
+`privacy.ip_hash_secret` (env-only, default `kernel.secret`) keys HMAC-SHA256 with a monthly derived key. SHA-256 for
+the User-Agent hash. No other secret is handled.
+
+## Logging
+
+Static messages with codes in the context (`RANGES_TOO_BROAD`, source URL of the catalog, exception class); never an
+address, a User-Agent or a feed body.
+
+## Permissions and exposure
+
+No route, no controller, no form. The console commands are for operators with shell access. `classify` neither stores
+nor dispatches.
+
+## Limits, DoS and timeouts
+
+Request path: in-memory work only, bounded by the catalog size; the settings, tenant and detector ports must answer
+from memory. Writes happen after the response. Sync: timeout, size, prefix and depth caps above; purge deletes in
+chunks.
+
+## CSRF and admin UI
+
+None in 0.1. The admin UI (0.2) will follow the house access pattern with CSRF-protected forms.
+
+## Dependency and updates
+
+`composer audit` runs in CI. The catalog data is a separate, versioned package: review its changelog before updating;
+the sync never downloads catalog data, only the range feeds the installed catalog names.
+
+## Residual risks
+
+- Crawlers using residential proxies and browser User-Agents are not identified (evidence only).
+- A vendor that publishes wrong ranges verifies wrong addresses; the gate limits only implausible changes.
+- Until the first sync (or after `max_age_days`) spoofs are only `declared_bot`.
+- The ranges file is per node; a node whose sync fails serves older ranges until they go stale.
+
+## Release security checklist (12.4.1)
+
+Confirm before each 0.x tag and 1.0.0 in the release PR or tag note:
+
+| # | Item | How |
+| --- | --- | --- |
+| 1 | SECURITY.md current | This file and [`.github/SECURITY.md`](../.github/SECURITY.md) (supported versions) |
+| 2 | `.env` ignored | `.gitignore` covers `.env`; demos ship `.env.example` with placeholders only |
+| 3 | No secrets in the repository | No credential in code, tests, fixtures, demos or docs (GitGuardian / `gitleaks`) |
+| 4 | Safe configuration and recipe | Recipe and defaults: observe only, no zone enforced, search engines allowlisted, outbound guarded |
+| 5 | Input / output | Feed parser and gate caps, exact identifiers, static messages; 403 never echoes input |
+| 6 | Dependencies | `composer audit` clean (CI and before the tag) |
+| 7 | No secrets in logs | Static messages, no address / User-Agent / secret in logs or events |
+| 8 | Cryptography | HMAC-SHA256 keyed by an env secret, monthly key; SHA-256 for hashes only |
+| 9 | Permissions and exposure | No HTTP surface in 0.1; spoofed verdicts never allowlisted (tests) |
+| 10 | Limits / DoS | Feed caps, fail-open and worker tests green |
+| 11 | AI security audit (REQ-SEC-004) | Immediate audit of the slice recorded with a passing grade, every blocking finding fixed |
+
+## Reporting
+
+Report vulnerabilities privately through GitHub Security Advisories of `nowo-tech/AiGuardBundle` or as described in
+[`.github/SECURITY.md`](../.github/SECURITY.md). Please do not open a public issue.

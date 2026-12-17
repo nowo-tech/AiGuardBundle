@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>ai_guard_daily_stat (the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardDailyStat" table="ai_guard_daily_stat" read-only="true">
+        <id name="day" type="string" column="day" length="10"/>
+        <id name="zone" type="string" column="zone" length="64"/>
+        <id name="tenantRef" type="string" column="tenant_ref" length="128"/>
+        <id name="verdictClass" type="string" column="verdict_class" length="32"/>
+        <id name="operatorId" type="string" column="operator_id" length="64"/>
+        <id name="purpose" type="string" column="purpose" length="32"/>
+        <id name="action" type="string" column="action" length="16"/>
+        <id name="wouldAction" type="string" column="would_action" length="16"/>
+        <field name="hits" type="bigint" column="hits"/>
+    </entity>
+</doctrine-mapping>

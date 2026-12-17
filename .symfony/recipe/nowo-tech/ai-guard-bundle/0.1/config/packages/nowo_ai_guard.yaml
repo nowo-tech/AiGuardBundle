@@ -1,0 +1,20 @@
+# AI Guard: classifies AI crawler traffic per zone and allows, logs or blocks it. Every key is optional; nothing is
+# enforced until a zone says so. See docs/CONFIGURATION.md.
+nowo_ai_guard:
+    mode: observe                  # off | observe | enforce: global ceiling (zones start in observe)
+    exempt_paths: ['^/health$']
+    zones: {}
+    #   docs:
+    #       match: { paths: ['^/docs(/|$)'] }
+    #       mode: enforce
+    #       rules:
+    #           - { when: { class: spoofed_bot }, action: block }
+    #           - { when: { purpose: training }, action: block }
+    catalog:
+        outbound:
+            enabled: true          # false on air-gapped hosts: import ranges with nowo:ai-guard:catalog:import
+    privacy:
+        ip_hash_secret: '%kernel.secret%'   # env-only; rotating it splits the monthly prefix hashes
+    doctrine:
+        entity_manager: ~          # EM whose connection holds the nowo_ai_guard_* tables (default EM)
+        table_prefix: nowo_

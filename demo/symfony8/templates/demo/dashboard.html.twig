@@ -1,0 +1,11 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block nowo_ui_page_header %}
+    {{ include(nowo_ui_partial('page_header'), {title: 'Dashboard', intro: 'Observed zone: the guard classifies and logs, a rule marked dry_run only records what it would do.'}) }}
+{% endblock %}
+
+{% block body %}
+    {% include 'demo/_verdict.html.twig' with {verdict: verdict} only %}
+{% endblock %}

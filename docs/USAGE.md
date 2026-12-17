@@ -1,0 +1,208 @@
+# Usage
+
+## Table of contents
+
+- [How a request is handled](#how-a-request-is-handled)
+- [Reading the verdict](#reading-the-verdict)
+- [Zones on controllers](#zones-on-controllers)
+- [Standard host](#standard-host)
+- [DDD / hexagonal host](#ddd--hexagonal-host)
+- [Tenants](#tenants)
+- [Runtime settings from a database](#runtime-settings-from-a-database)
+- [Evidence detectors](#evidence-detectors)
+- [Events](#events)
+- [Decisions through Messenger](#decisions-through-messenger)
+- [Blocked page](#blocked-page)
+- [Console](#console)
+- [Reading the stored data](#reading-the-stored-data)
+
+## How a request is handled
+
+1. `kernel.request` (priority 16, after routing): main requests only; exempt paths, `/_wdt` and `/_profiler` skipped.
+2. The zone is resolved (controller attribute, then matchers, then `default`). When the global or the zone mode is
+   `off`, nothing more happens: no classification, no record.
+3. The tenant is resolved through `tenant_resolver` (none by default) and its override read through
+   `tenant_policy_provider`.
+4. The request is classified against the in-memory catalog snapshot (see [DETECTION.md](DETECTION.md)).
+5. The policy decides `allow`, `log` or `block` and the would-be action.
+6. A blocked request gets the 403 response at once; every request keeps the verdict and decision in its attributes.
+7. `kernel.terminate`: the decision record is written (or dispatched to Messenger) and removed from the request.
+
+The guard never throws into the request: a failure allows the request and logs an error, except in an enforcing zone
+with `fail_closed: true`, which blocks with `AIG_002`.
+
+## Reading the verdict
+
+```php
+use Nowo\AiGuardBundle\Domain\Model\Decision;
+use Nowo\AiGuardBundle\Domain\Model\Verdict;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
+
+$verdict  = $request->attributes->get(AiGuardListener::VERDICT_ATTRIBUTE);  // ?Verdict
+$decision = $request->attributes->get(AiGuardListener::DECISION_ATTRIBUTE); // ?Decision
+
+if ($verdict instanceof Verdict && $verdict->class->value === 'verified_bot') {
+    // $verdict->operatorId, $verdict->entryId, $verdict->purpose, $verdict->confidence->band, $verdict->evidence
+}
+```
+
+Requests outside every zone (and no `default` zone) carry no verdict.
+
+## Zones on controllers
+
+```php
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Attribute\AiGuardZone;
+
+#[AiGuardZone('docs')]
+final class DocsController
+{
+    public function page(): Response { /* zone docs */ }
+
+    #[AiGuardZone('api')]
+    public function export(): Response { /* zone api */ }
+}
+```
+
+The attribute is read at container build from services tagged `controller.service_arguments`; no reflection happens
+at request time. The zone must be declared in `nowo_ai_guard.zones`.
+
+## Standard host
+
+Configuration only: declare zones and rules in `config/packages/nowo_ai_guard.yaml`, schedule the commands, read the
+verdict where useful. The default entity manager holds the tables.
+
+## DDD / hexagonal host
+
+- Point `doctrine.entity_manager` to the manager of your infrastructure connection; keep `mapping: xml` so no
+  attribute of the bundle is scanned.
+- Implement the ports in your infrastructure layer and pass their service ids: `config_provider`,
+  `tenant_resolver`, `tenant_policy_provider`. They receive and return the bundle's domain value objects
+  (`RequestFacts`, `TenantRef`, `ZoneId`, `TenantPolicyOverride`, `AiGuardSettings`) with no Symfony or Doctrine type.
+- Listen to the domain events (`Nowo\AiGuardBundle\Domain\Event\*`) to feed your audit log or metrics.
+- `decisions.store: none` keeps the bundle out of your database entirely.
+
+## Tenants
+
+```php
+use Nowo\AiGuardBundle\Domain\Model\Mode;
+use Nowo\AiGuardBundle\Domain\Model\RequestFacts;
+use Nowo\AiGuardBundle\Domain\Model\TenantRef;
+use Nowo\AiGuardBundle\Domain\Model\ZoneId;
+use Nowo\AiGuardBundle\Domain\Policy\TenantPolicyOverride;
+use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\TenantResolverInterface;
+
+final class OrganisationAiPolicy implements TenantResolverInterface, TenantPolicyProviderInterface
+{
+    public function resolve(RequestFacts $facts): ?TenantRef
+    {
+        // From the host name or the route; never a database query per request: cache what you need.
+        return $this->organisations->refForHost($facts->host);
+    }
+
+    public function forTenant(TenantRef $tenant, ZoneId $zone): ?TenantPolicyOverride
+    {
+        $preference = $this->preferences->aiCrawlers($tenant->value, $zone->value); // cached
+        if ($preference === null) {
+            return null; // instance policy
+        }
+
+        return new TenantPolicyOverride(Mode::tryFrom($preference->mode), $preference->rules);
+    }
+}
+```
+
+```yaml
+nowo_ai_guard:
+    tenant_resolver: App\Ai\OrganisationAiPolicy
+    tenant_policy_provider: App\Ai\OrganisationAiPolicy
+```
+
+Bounds: a tenant can only lower the zone mode (`enforce` → `observe` → `off`); its rules run before the zone rules,
+may only choose actions in the zone's `tenant_overridable`, and never apply to a spoofed crawler. The tenant reference
+is stored with decisions and aggregates. Both ports run on the hot path: answer from memory.
+
+## Runtime settings from a database
+
+Implement `AiGuardConfigProviderInterface::settings(): AiGuardSettings` with a version-checked cache (for example a
+cache item invalidated when the settings row changes) and set `config_provider`. `AiGuardSettings::DECLARED` lists the
+keys, types and defaults for a settings screen.
+
+## Evidence detectors
+
+```php
+use Nowo\AiGuardBundle\Domain\Model\RequestFacts;
+use Nowo\AiGuardBundle\Domain\Model\Signal;
+use Nowo\AiGuardBundle\Domain\Model\SignalKind;
+use Nowo\AiGuardBundle\Domain\Port\DetectorInterface;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Attribute\AsAiGuardDetector;
+
+#[AsAiGuardDetector(priority: 10)]
+final class HeadlessBrowserDetector implements DetectorInterface
+{
+    public function detect(RequestFacts $facts): array
+    {
+        return str_contains($facts->userAgent, 'HeadlessChrome')
+            ? [new Signal('host_headless', SignalKind::Evidence, 'HEADLESS_UA', null, 2.5, 'browser_automation')]
+            : [];
+    }
+}
+```
+
+Detectors are autoconfigured (`nowo_ai_guard.detector` tag). They must be stateless and fast: no I/O. Weights range
+-3..3; signals sharing a group count once (the strongest). Evidence alone never blocks (`allow_evidence_block`
+arrives with the identity stage, 0.4). `RequestFacts::header()` exposes an allowlist of request headers (never cookies or
+authorization).
+
+## Events
+
+| Event | When | Payload |
+| --- | --- | --- |
+| `AiTrafficClassified` | every non-`unknown` verdict, and `event_sample_rate` of the unknown ones | decision id, zone, class, entry, operator, purpose, band, action, catalog version |
+| `AiPolicyEnforced` | the action or the would-be action interrupts (`block`) | decision id, zone, mode, action, would-be action, reason code, rule reference |
+| `AiCatalogUpdated` | after a sync or import that accepted ranges | catalog version, updated and failed sources |
+| `AiCatalogSyncFailed` | per failed source | source URL, error code |
+
+Events carry ids and codes only: no address, no User-Agent. `nowo:ai-guard:classify` dispatches none.
+
+## Decisions through Messenger
+
+```yaml
+nowo_ai_guard:
+    decisions: { transport: messenger }
+framework:
+    messenger:
+        routing:
+            Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision: async
+```
+
+The message is dispatched on `kernel.terminate` of its own request, and handled by
+`RecordAiGuardDecisionHandler`. A redelivery never duplicates a stored row (idempotent insert by id); see
+[CONCURRENCY.md](CONCURRENCY.md) for the aggregate.
+
+## Blocked page
+
+403, `Cache-Control: no-store, private`. HTML from `@NowoAiGuardBundle/blocked.html.twig` (override it in
+`templates/bundles/NowoAiGuardBundle/blocked.html.twig`; variables `code` and `reference`), translated in 10
+locales (domain `NowoAiGuardBundle`). Without Twig a minimal page is served. JSON zones (or clients preferring JSON
+with `response: auto`) get `application/problem+json` with `code` `AIG_001` (policy) or `AIG_002` (fail-closed) and
+the `reference` of the decision, which support staff can find in `nowo_ai_guard_decision`.
+
+## Console
+
+```bash
+php bin/console nowo:ai-guard:catalog:sync [--source=URL] [--dry-run]
+php bin/console nowo:ai-guard:catalog:import URL FILE [--dry-run] [--accept-change]
+php bin/console nowo:ai-guard:catalog:status
+php bin/console nowo:ai-guard:classify --ua='...' [--ip=...] [--path=/] [--host=...] [--method=GET] [--route=...]
+php bin/console nowo:ai-guard:purge
+```
+
+`classify` shows the zone, verdict, evidence and decision a request would get, without recording it.
+
+## Reading the stored data
+
+`nowo_ai_guard_daily_stat` answers "how much AI traffic, from whom, for what, and what did we do" per day and zone;
+`nowo_ai_guard_decision` holds the recent notable decisions with their reason code, rule reference and reference id.
+`DbalDecisionStore::dailyStats($from, $to)` returns the aggregates for a date range. An admin UI comes in 0.2 (see
+[ROADMAP.md](ROADMAP.md)).

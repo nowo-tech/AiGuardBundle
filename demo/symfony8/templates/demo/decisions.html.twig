@@ -1,0 +1,39 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Decisions{% endblock %}
+
+{% block nowo_ui_page_header %}
+    {{ include(nowo_ui_partial('page_header'), {title: 'Decisions', intro: 'The latest 50 rows of nowo_ai_guard_decision and the totals of nowo_ai_guard_daily_stat (plain DBAL). Allow decisions are not stored (decisions.sample_rate 0); blocks and would-be blocks are. Rows are written after the response, so reload once if a request is missing.'}) }}
+{% endblock %}
+
+{% block body %}
+    {% if error %}<p class="nowo-ui-muted" data-testid="decisions-error">{{ error }}</p>{% endif %}
+
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Daily totals', kind: 'table', testid: 'decision-totals', empty: totals is empty, state_message: 'No aggregate yet.', totals: totals} %}
+        {% block section_body %}
+            <table class="nowo-ui-data-table">
+                <thead><tr><th scope="col">Zone</th><th scope="col">Class</th><th scope="col">Action</th><th scope="col">Would</th><th scope="col">Hits</th></tr></thead>
+                <tbody>
+                    {% for row in totals %}
+                        <tr><td>{{ row.zone }}</td><td>{{ row.verdict_class }}</td><td>{{ row.action }}</td><td>{{ row.would_action }}</td><td>{{ row.hits }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endblock %}
+    {% endembed %}
+
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Latest decisions', kind: 'table', testid: 'decision-rows', empty: rows is empty, state_message: 'No decision stored yet: send a GPTBot request to /docs/intro.', rows: rows} %}
+        {% block section_body %}
+            <table class="nowo-ui-data-table">
+                <thead><tr><th scope="col">When (UTC)</th><th scope="col">Zone</th><th scope="col">Class</th><th scope="col">Operator</th><th scope="col">Purpose</th><th scope="col">Band</th><th scope="col">Action</th><th scope="col">Would</th><th scope="col">Reason</th><th scope="col">Rule</th><th scope="col">Route</th></tr></thead>
+                <tbody>
+                    {% for row in rows %}
+                        <tr data-testid="decision-row" data-zone="{{ row.zone }}" data-would-action="{{ row.would_action }}">
+                            <td>{{ row.created_at }}</td><td>{{ row.zone }}</td><td>{{ row.verdict_class }}</td><td>{{ row.operator_id ?? '-' }}</td><td>{{ row.purpose }}</td><td>{{ row.band }}</td><td>{{ row.action }}</td><td>{{ row.would_action }}</td><td>{{ row.reason_code }}</td><td>{{ row.rule_ref }}</td><td>{{ row.route_name ?? '-' }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endblock %}
+    {% endembed %}
+{% endblock %}

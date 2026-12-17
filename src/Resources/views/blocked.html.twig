@@ -1,0 +1,24 @@
+{# 403 of a blocked request. Override in templates/bundles/NowoAiGuardBundle/blocked.html.twig. Variables: code, reference. #}
+<!doctype html>
+<html lang="{{ app.request.locale|default('en') }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'ai_guard.blocked.title'|trans({}, 'NowoAiGuardBundle') }}</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { margin: 0; font: 16px/1.5 system-ui, sans-serif; display: grid; min-height: 100vh; place-items: center; }
+        main { max-width: 36rem; padding: 2rem 1rem; }
+        code { font-size: 0.95em; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>{{ 'ai_guard.blocked.title'|trans({}, 'NowoAiGuardBundle') }}</h1>
+    <p>{{ 'ai_guard.blocked.detail'|trans({}, 'NowoAiGuardBundle') }}</p>
+    <p>{{ 'ai_guard.blocked.help'|trans({}, 'NowoAiGuardBundle') }}</p>
+    <p>{{ 'ai_guard.blocked.reference'|trans({}, 'NowoAiGuardBundle') }} <code>{{ reference }}</code> <code>{{ code }}</code></p>
+</main>
+</body>
+</html>
