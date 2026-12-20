@@ -39,9 +39,14 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 
 use function chmod;
+use function file_get_contents;
 use function file_put_contents;
+use function filemtime;
+use function fileperms;
 use function json_encode;
+use function strlen;
 use function sys_get_temp_dir;
+use function touch;
 use function uniqid;
 
 /**
@@ -165,6 +170,37 @@ final class PolicyInfrastructureTest extends TestCase
         self::assertContains('error: AI guard allowlist snapshot unreadable; keeping the previous one.', $logger->lines);
         $fresh = new CompiledAllowSnapshotProvider($file, $clock);
         self::assertSame([], $fresh->current()->entries, 'nothing before: empty');
+    }
+
+    #[Test]
+    public function theReaderReadsTheFileAgainEveryMinuteWhateverTheStamp(): void
+    {
+        // ZNS-L3: version 3 can reuse the inode, mtime second and size of version 1 (same stamp)
+        $clock    = new MockClock(Make::NOW, 'UTC');
+        $path     = $this->dir . '/allowlist.json';
+        $file     = new AllowSnapshotFile($path);
+        $provider = new CompiledAllowSnapshotProvider($file, $clock, 5);
+        $file->save([new AllowSnapshotEntry('e1', AllowEntryKind::Cidr, '192.0.2.0/24', null, null, 2_000_000_000)]);
+        self::assertSame(AllowSnapshotFile::MODE, fileperms($path) & 0o777, 'ZNS-I4: 0640 whatever the umask');
+        $first = $provider->current();
+        self::assertSame('e1', $first->entries[0]->id ?? null);
+        $stamp = $file->stamp();
+        $mtime = filemtime($path);
+        $body  = (string) file_get_contents($path);
+        $other = new AllowSnapshotFile($this->dir . '/other.json');
+        $other->save([new AllowSnapshotEntry('e2', AllowEntryKind::Cidr, '192.0.2.0/24', null, null, 2_000_000_000)]);
+        $next = (string) file_get_contents($this->dir . '/other.json');
+        self::assertSame(strlen($body), strlen($next));
+        file_put_contents($path, $next);
+        touch($path, (int) $mtime);
+        self::assertSame($stamp, $file->stamp(), 'same inode, mtime and size');
+        $clock->sleep(5);
+        self::assertSame($first, $provider->current(), 'same stamp within the reload interval');
+        $clock->sleep(CompiledAllowSnapshotProvider::RELOAD_SECONDS - 5);
+        $second = $provider->current();
+        self::assertSame('e2', $second->entries[0]->id ?? null, 'the revoked entry is gone after at most a minute');
+        $clock->sleep(CompiledAllowSnapshotProvider::RELOAD_SECONDS);
+        self::assertSame($second, $provider->current(), 'read again, same version: the same snapshot');
     }
 
     #[Test]

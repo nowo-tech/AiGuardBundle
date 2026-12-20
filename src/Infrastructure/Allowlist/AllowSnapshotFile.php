@@ -11,6 +11,7 @@ use Nowo\AiGuardBundle\Domain\Allow\AllowSnapshotEntry;
 use Nowo\AiGuardBundle\Domain\Exception\SnapshotException;
 
 use function bin2hex;
+use function chmod;
 use function clearstatcache;
 use function dirname;
 use function fclose;
@@ -41,14 +42,20 @@ use const LOCK_UN;
 /**
  * The allowlist snapshot of one node (`allowlist.snapshot_path`, default under `var/`): the database allow entries in
  * force, as JSON (ids, kinds, values — HMACs, operator ids, CIDRs —, scope, expiry; no reason, no actor). `save()`
- * writes a temporary file in the same directory and renames it over the old one, so a reader sees the old or the new
- * snapshot, never half of one; `exclusive()` serialises writers on a sidecar lock file (`<path>.lock`). The request
- * path only stats the file.
+ * writes a temporary file in the same directory with mode {@see self::MODE} and renames it over the old one, so a
+ * reader sees the old or the new snapshot, never half of one; `exclusive()` serialises writers on a sidecar lock file
+ * (`<path>.lock`). The request path only stats the file.
  */
 final readonly class AllowSnapshotFile
 {
     /** Format version of the file. */
     private const FORMAT = 1;
+
+    /**
+     * Mode of the file, whatever the umask (ZNS-I4): owner read-write, group read. The web server and the user that
+     * runs the compile command must share the group.
+     */
+    public const MODE = 0o640;
 
     /**
      * Creates the snapshot file.
@@ -108,7 +115,7 @@ final readonly class AllowSnapshotFile
         $this->directory();
         $temporary = sprintf('%s.%s.tmp', $this->path, bin2hex(random_bytes(6)));
         $body      = json_encode(['format' => self::FORMAT, 'version' => self::versionOf($entries), 'entries' => self::rows($entries)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-        if (@file_put_contents($temporary, $body, LOCK_EX) === false || !@rename($temporary, $this->path)) {
+        if (@file_put_contents($temporary, $body, LOCK_EX) === false || !@chmod($temporary, self::MODE) || !@rename($temporary, $this->path)) {
             @unlink($temporary);
 
             throw new SnapshotException(SnapshotException::UNWRITABLE);
