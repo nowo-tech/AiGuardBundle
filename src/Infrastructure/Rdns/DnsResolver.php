@@ -24,6 +24,7 @@ use function ord;
 use function pack;
 use function preg_match_all;
 use function random_int;
+use function str_contains;
 use function str_split;
 use function strlen;
 use function strtolower;
@@ -283,7 +284,12 @@ final readonly class DnsResolver implements ReverseDnsResolverInterface
             if (($length & 0xC0) !== 0 || $size > 255 || $offset + 1 + $length > strlen($answer)) {
                 throw self::malformed();
             }
-            $labels[] = strtolower(substr($answer, $offset + 1, $length));
+            $label = strtolower(substr($answer, $offset + 1, $length));
+            if (str_contains($label, '.')) {
+                // A dot inside a label would read as two labels (audit ZNW-I1).
+                throw self::malformed();
+            }
+            $labels[] = $label;
             $offset += 1 + $length;
         }
 

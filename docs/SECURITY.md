@@ -118,7 +118,10 @@ names per address; a run is bounded by `max_lookups` and `run_budget`, a lookup 
 `max_candidates` (oldest dropped) and `max_candidates_per_network` per entry and /24 or /64, so one network cannot
 evict the others; an address already listed or with a fresh negative is not written again. A failure, a timeout and a refusal all count as not verified and are remembered for
 `negative_ttl` as an HMAC, so a flood of claims from one address costs one lookup per hour. The built-in client checks
-the answer id, the echoed question, record lengths and bounds name compression (16 pointers, 255 bytes, 64 records);
+the answer id, the echoed question, record lengths and bounds name compression (16 pointers, 255 bytes, 64 records),
+and refuses a label that contains a dot. It reads the answer records of the asked type and class without matching
+their owner name against the question or a CNAME chain: a wrong owner can only offer a name or an address that must
+still pass the suffix check and the forward check against the operator's zone;
 it talks DNS, not HTTP, so the outbound URL guard does not apply, and it only asks the resolvers of `rdns.nameservers`
 (env-only) or `/etc/resolv.conf`. A verified address can only make a claim `verified_bot`; reverse DNS never makes a
 request `spoofed_bot`. Raw candidate addresses are kept 24 hours at most.

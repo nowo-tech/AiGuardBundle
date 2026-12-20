@@ -55,7 +55,7 @@ final class RdnsVerifyCommand extends Command
             return;
         }
         $io->writeln(sprintf(
-            'Reverse DNS: %d checked, %d verified, %d rejected, %d skipped, %d expired, %d lookups%s.',
+            'Reverse DNS: %d checked, %d verified, %d rejected, %d skipped, %d expired, %d DNS queries%s.',
             $report->checked,
             $report->verified,
             $report->rejected,

@@ -579,7 +579,7 @@ final class ConfigurationTree
                     ->integerNode('positive_ttl')->info('Seconds a verified address counts.')->min(3600)->max(2_592_000)->defaultValue(604_800)->end()
                     ->integerNode('negative_ttl')->info('Seconds a failed address (kept as a keyed hash) is not looked up again.')->min(60)->max(86_400)->defaultValue(3600)->end()
                     ->floatNode('lookup_timeout')->info('Seconds one DNS lookup may take.')->min(0.1)->max(5.0)->defaultValue(1.0)->end()
-                    ->integerNode('max_lookups')->info('DNS queries per run.')->min(1)->max(10_000)->defaultValue(500)->end()
+                    ->integerNode('max_lookups')->info('DNS queries per run (a PTR is one, a forward check two: A and AAAA).')->min(1)->max(10_000)->defaultValue(500)->end()
                     ->integerNode('run_budget')->info('Seconds one run may take.')->min(1)->max(600)->defaultValue(60)->end()
                     ->integerNode('max_verified_per_entry')->info('Most verified addresses per entry (the newest are kept).')->min(1)->max(10_000)->defaultValue(1000)->end()
                     ->scalarNode('resolver')->info('Service id of a ReverseDnsResolverInterface (default: the built-in UDP / TCP client).')->defaultNull()->end()

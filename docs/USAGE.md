@@ -252,7 +252,7 @@ php bin/console nowo:ai-guard:personal-data count|export|erase --contact=EMAIL |
 `classify` shows the zone, verdict, evidence and decision a request would get, without recording it. With
 `rdns.enabled`, `catalog:sync` also runs the reverse-DNS check after the feeds (not with `--source`, `--dry-run` or
 `--no-rdns`); `rdns:verify` runs only the check. Both print the checked, verified, rejected, skipped and expired
-counts, the lookups made, and whether a budget stopped the run; while another run holds the lock they skip and say so
+counts, the DNS queries sent, and whether a budget stopped the run; while another run holds the lock they skip and say so
 (`rdns:verify` exits 75).
 
 ## Reading the stored data

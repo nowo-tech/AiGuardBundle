@@ -155,10 +155,11 @@ final readonly class RdnsVerifier
                 if (!RdnsAddress::inSuffixes($name, $entry->dnsSuffixes)) {
                     continue;
                 }
-                if ($lookups >= $this->maxLookups) {
+                // A forward check is two queries, A and AAAA (audit ZNW-I4).
+                if ($lookups + 2 > $this->maxLookups) {
                     return null;
                 }
-                ++$lookups;
+                $lookups += 2;
                 foreach ($this->resolver->forward($name) as $forward) {
                     if (RdnsAddress::canonical($forward) === $address) {
                         return true;

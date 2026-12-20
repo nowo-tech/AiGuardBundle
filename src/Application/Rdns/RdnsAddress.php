@@ -10,11 +10,13 @@ use function hash_hmac;
 use function inet_ntop;
 use function inet_pton;
 use function preg_match;
+use function str_contains;
 use function str_ends_with;
 use function str_repeat;
 use function strlen;
 use function strtolower;
 use function substr;
+use function trim;
 
 /**
  * Address and host-name rules of the reverse-DNS check (0.2.1): one canonical text form per address (IPv4-mapped IPv6
@@ -76,7 +78,11 @@ final class RdnsAddress
             return false;
         }
         foreach ($suffixes as $suffix) {
-            $suffix = strtolower($suffix);
+            // Catalog suffixes are normalised; one without at least two labels never matches (audit ZNW-I2).
+            $suffix = strtolower(trim($suffix, '.'));
+            if (!str_contains($suffix, '.')) {
+                continue;
+            }
             if ($host === $suffix || str_ends_with($host, '.' . $suffix)) {
                 return true;
             }

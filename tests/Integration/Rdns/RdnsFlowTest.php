@@ -56,7 +56,7 @@ final class RdnsFlowTest extends KernelTestCase
 
         [$code, $output] = $this->command('nowo:ai-guard:rdns:verify');
         self::assertSame(0, $code);
-        self::assertStringContainsString('Reverse DNS: 2 checked, 1 verified, 1 rejected, 0 skipped, 0 expired, 3 lookups.', $output);
+        self::assertStringContainsString('Reverse DNS: 2 checked, 1 verified, 1 rejected, 0 skipped, 0 expired, 4 DNS queries.', $output);
         self::assertSame(0, $this->rows('ai_guard_rdns_candidate'));
         self::assertSame(1, $this->rows('ai_guard_rdns_negative'));
         $this->clock()->sleep(61);

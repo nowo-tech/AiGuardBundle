@@ -153,6 +153,7 @@ final class DnsResolverTest extends TestCase
         yield 'record header cut' => [static fn (string $query): string => substr($ptr($query), 0, -8)];
         yield 'record data cut' => [static fn (string $query): string => substr($ptr($query), 0, -1)];
         yield 'name past the end' => [static fn (string $query): string => $ptr($query, [[12, "\x05ab"]])];
+        yield 'dot inside a label' => [static fn (string $query): string => $ptr($query, [[12, "\x03a.b\0"]])];
         yield 'reserved label bits' => [static fn (string $query): string => $ptr($query, [[12, "\x41a\0"]])];
         yield 'name too long' => [static fn (string $query): string => $ptr($query, [[12, str_repeat("\x3F" . str_repeat('a', 63), 5) . "\0"]])];
         yield 'pointer cut' => [static fn (string $query): string => $ptr($query, [[12, "\xC0"]])];

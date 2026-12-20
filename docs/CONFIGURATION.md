@@ -117,7 +117,7 @@ nowo_ai_guard:
         positive_ttl: 604800      # seconds a verified address counts, 3600..2592000
         negative_ttl: 3600        # seconds a failed address is not checked again, 60..86400
         lookup_timeout: 1.0       # seconds per lookup, 0.1..5
-        max_lookups: 500          # DNS lookups per run
+        max_lookups: 500          # DNS queries per run (a PTR is one, a forward check two: A and AAAA)
         run_budget: 60            # seconds per run
         max_verified_per_entry: 1000   # verified addresses kept per entry (newest first)
         resolver: ~               # service id: ReverseDnsResolverInterface (default: the built-in DNS client)
@@ -283,8 +283,9 @@ IPv6 /64) already has `max_candidates_per_network` candidates of the entry. The 
 
 `nowo:ai-guard:catalog:sync` (unless `--no-rdns`, `--source` or `--dry-run`) and `nowo:ai-guard:rdns:verify` check the
 oldest candidates with forward-confirmed reverse DNS: the PTR name must end with one of the entry's suffixes at a label
-boundary, and its A / AAAA records must contain the address. At most 3 PTR names per address are followed. A run stops
-at `max_lookups` lookups or after `run_budget` seconds; the rest waits for the next run. Each lookup has
+boundary (catalog suffixes are compared in lower case without edge dots; a suffix of one label never matches), and
+its A / AAAA records must contain the address. At most 3 PTR names per address are followed. A run stops
+at `max_lookups` DNS queries (a PTR is one query, a forward check two: A and AAAA) or after `run_budget` seconds; the rest waits for the next run. Each lookup has
 `lookup_timeout` seconds across the resolvers. A verified address is written to the ranges file as the synthetic
 source `rdns:<entry>` with its verification time, so every worker reads it from memory; for `positive_ttl` seconds a
 claim from that address is `verified_bot` with `RDNS_VERIFIED:<entry>`. A failed check (also a timeout or an error) is

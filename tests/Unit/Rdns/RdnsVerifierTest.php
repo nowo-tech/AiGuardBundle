@@ -86,6 +86,8 @@ final class RdnsVerifierTest extends TestCase
         self::assertFalse(RdnsAddress::inSuffixes('a..crawl.finder.example', ['crawl.finder.example']));
         self::assertFalse(RdnsAddress::inSuffixes(str_repeat('a.', 127) . 'crawl.finder.example', ['crawl.finder.example']));
         self::assertFalse(RdnsAddress::inSuffixes('a.crawl.finder.example', []));
+        self::assertTrue(RdnsAddress::inSuffixes('a.crawl.finder.example', ['.Crawl.Finder.Example.']));
+        self::assertFalse(RdnsAddress::inSuffixes('crawl.example', ['example', '.', '']));
     }
 
     #[Test]
@@ -154,7 +156,7 @@ final class RdnsVerifierTest extends TestCase
         self::assertSame(1, $report->verified);
         self::assertSame(4, $report->rejected);
         self::assertSame(2, $report->skipped);
-        self::assertSame(7, $report->lookups);
+        self::assertSame(9, $report->lookups);
         self::assertFalse($report->exhausted);
         self::assertSame(0, $report->expired);
         self::assertSame([], $this->candidates->candidates);
