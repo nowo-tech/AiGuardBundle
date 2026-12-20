@@ -14,6 +14,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity(readOnly: true)]
 #[ORM\Table(name: 'ai_guard_rdns_candidate')]
 #[ORM\Index(name: 'ai_guard_rdns_candidate_seen_idx', columns: ['first_seen'])]
+#[ORM\Index(name: 'ai_guard_rdns_candidate_network_idx', columns: ['entry_id', 'network'])]
 class AiGuardRdnsCandidate
 {
     /**
@@ -26,6 +27,8 @@ class AiGuardRdnsCandidate
         #[ORM\Id]
         #[ORM\Column(name: 'address', type: 'string', length: 45)]
         public readonly string $address,
+        #[ORM\Column(name: 'network', type: 'string', length: 64)]
+        public readonly string $network,
         #[ORM\Column(name: 'first_seen', type: 'datetime_immutable')]
         public readonly DateTimeImmutable $firstSeen,
     ) {

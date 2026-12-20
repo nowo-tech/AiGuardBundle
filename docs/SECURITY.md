@@ -115,7 +115,8 @@ the request only adds a candidate after the response is sent. Verification is fo
 with a catalog suffix at a label boundary (letters, digits and hyphens, at most 253 characters), and its A / AAAA
 records must contain the address, so a PTR record controlled by the address owner alone proves nothing. At most 3
 names per address; a run is bounded by `max_lookups` and `run_budget`, a lookup by `lookup_timeout`; the queue by
-`max_candidates` (oldest dropped). A failure, a timeout and a refusal all count as not verified and are remembered for
+`max_candidates` (oldest dropped) and `max_candidates_per_network` per entry and /24 or /64, so one network cannot
+evict the others; an address already listed or with a fresh negative is not written again. A failure, a timeout and a refusal all count as not verified and are remembered for
 `negative_ttl` as an HMAC, so a flood of claims from one address costs one lookup per hour. The built-in client checks
 the answer id, the echoed question, record lengths and bounds name compression (16 pointers, 255 bytes, 64 records);
 it talks DNS, not HTTP, so the outbound URL guard does not apply, and it only asks the resolvers of `rdns.nameservers`
@@ -265,6 +266,10 @@ the sync never downloads catalog data, only the range feeds the installed catalo
   node.
 - A vendor that publishes wrong ranges verifies wrong addresses; the gate limits only implausible changes.
 - Until the first sync (or after `max_age_days`) spoofs are only `declared_bot`.
+- Reverse-DNS verification can be slowed down, never bypassed: an attacker with many /24 or /64 networks can still
+  push genuine candidates out of `max_candidates` before a run takes them, and PTR names under a slow zone it controls
+  use `lookup_timeout` each, so a run checks fewer candidates. A genuine claim then stays `declared_bot`, as in 0.2.0,
+  and is checked after a later request. Run `rdns:verify` often, and raise `max_candidates` if the table fills.
 - Reverse DNS proves only what the operator's DNS says. A claim of an entry checked by reverse DNS from an unverified
   address stays `declared_bot`; block such claims by purpose if the zone needs it.
 - The ranges file is per node; a node whose sync fails serves older ranges until they go stale.

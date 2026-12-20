@@ -39,10 +39,10 @@ final class RdnsStoreTest extends TestCase
     #[Test]
     public function candidatesAreCapturedOnceAndCapped(): void
     {
-        $this->store->capture('finder.crawler', '192.0.2.1', self::at('10:00:00'), 2);
-        $this->store->capture('finder.crawler', '192.0.2.1', self::at('10:05:00'), 2);
-        $this->store->capture('finder.crawler', '2001:db8::1', self::at('10:01:00'), 2);
-        $this->store->capture('other.crawler', '192.0.2.1', self::at('10:02:00'), 2);
+        self::assertTrue($this->store->capture('finder.crawler', '192.0.2.1', '192.0.2.0/24', self::at('10:00:00'), 2, 4));
+        self::assertFalse($this->store->capture('finder.crawler', '192.0.2.1', '192.0.2.0/24', self::at('10:05:00'), 2, 4));
+        self::assertTrue($this->store->capture('finder.crawler', '2001:db8::1', '2001:db8::/64', self::at('10:01:00'), 2, 4));
+        self::assertTrue($this->store->capture('other.crawler', '192.0.2.1', '192.0.2.0/24', self::at('10:02:00'), 2, 4));
         $candidates = $this->store->oldest(10);
         self::assertSame([['finder.crawler', '2001:db8::1', '2026-12-17 10:01:00'], ['other.crawler', '192.0.2.1', '2026-12-17 10:02:00']], array_map(
             static fn (RdnsCandidate $candidate): array => [$candidate->entryId, $candidate->address, $candidate->firstSeen->format('Y-m-d H:i:s')],
@@ -51,6 +51,17 @@ final class RdnsStoreTest extends TestCase
         self::assertCount(1, $this->store->oldest(1));
         $this->store->delete('finder.crawler', '2001:db8::1');
         self::assertCount(1, $this->store->oldest(10));
+    }
+
+    #[Test]
+    public function oneNetworkCannotFillTheList(): void
+    {
+        self::assertTrue($this->store->capture('finder.crawler', '2001:db8::1', '2001:db8::/64', self::at('10:00:00'), 100, 2));
+        self::assertTrue($this->store->capture('finder.crawler', '2001:db8::2', '2001:db8::/64', self::at('10:00:01'), 100, 2));
+        self::assertFalse($this->store->capture('finder.crawler', '2001:db8::3', '2001:db8::/64', self::at('10:00:02'), 100, 2));
+        self::assertTrue($this->store->capture('other.crawler', '2001:db8::3', '2001:db8::/64', self::at('10:00:03'), 100, 2));
+        self::assertTrue($this->store->capture('finder.crawler', '2001:db8:0:1::3', '2001:db8:0:1::/64', self::at('10:00:04'), 100, 2));
+        self::assertCount(4, $this->store->oldest(10));
     }
 
     #[Test]
@@ -64,8 +75,8 @@ final class RdnsStoreTest extends TestCase
         $this->store->markNegative($hash, 'finder.crawler', self::at('12:00:00'));
         self::assertTrue($this->store->isNegative($hash, self::at('11:30:00')));
         $this->store->markNegative(str_repeat('b', 64), 'finder.crawler', self::at('09:00:00'));
-        $this->store->capture('finder.crawler', '192.0.2.1', self::at('08:00:00'), 10);
-        $this->store->capture('finder.crawler', '192.0.2.2', self::at('10:00:00'), 10);
+        $this->store->capture('finder.crawler', '192.0.2.1', '192.0.2.0/24', self::at('08:00:00'), 10, 4);
+        $this->store->capture('finder.crawler', '192.0.2.2', '192.0.2.0/24', self::at('10:00:00'), 10, 4);
         self::assertSame(['candidates' => 1, 'negatives' => 1], $this->store->purge(self::at('09:00:00'), self::at('10:00:00')));
         self::assertSame(['candidates' => 0, 'negatives' => 0], $this->store->purge(self::at('09:00:00'), self::at('10:00:00')));
         self::assertCount(1, $this->store->oldest(10));
@@ -78,6 +89,7 @@ final class RdnsStoreTest extends TestCase
         $fromXml  = $tool(TestDatabase::entityManager($this->connection, 'xml', 'acme_'));
         $fromAttr = $tool(TestDatabase::entityManager($this->connection, 'attribute', 'acme_'));
         self::assertTrue($fromXml->getTable('acme_ai_guard_rdns_candidate')->hasIndex('acme_ai_guard_rdns_candidate_seen_idx'));
+        self::assertTrue($fromXml->getTable('acme_ai_guard_rdns_candidate')->hasIndex('acme_ai_guard_rdns_candidate_network_idx'));
         self::assertTrue($fromXml->getTable('acme_ai_guard_rdns_negative')->hasIndex('acme_ai_guard_rdns_negative_expires_idx'));
         self::assertTrue($this->connection->createSchemaManager()->createComparator()->compareSchemas($fromXml, $fromAttr)->isEmpty());
         $collation = $fromXml->getTable('acme_ai_guard_rdns_candidate')->getColumn('address')->getPlatformOptions()['collation'] ?? null;

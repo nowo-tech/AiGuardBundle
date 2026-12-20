@@ -32,7 +32,7 @@ use function array_values;
  * While it is off only the candidate store of the purge is registered (with `decisions.store: dbal`), which deletes
  * every leftover row: claims of entries without a range feed then stay `declared_bot` as in 0.2.0.
  *
- * @phpstan-type RdnsConfig array{enabled: bool, max_candidates: int, candidate_ttl: int, positive_ttl: int, negative_ttl: int, lookup_timeout: float, max_lookups: int, run_budget: int, max_verified_per_entry: int, resolver: ?string, nameservers: list<string>}
+ * @phpstan-type RdnsConfig array{enabled: bool, max_candidates: int, max_candidates_per_network: int, candidate_ttl: int, positive_ttl: int, negative_ttl: int, lookup_timeout: float, max_lookups: int, run_budget: int, max_verified_per_entry: int, resolver: ?string, nameservers: list<string>}
  */
 final class RdnsDefinitions
 {
@@ -82,7 +82,9 @@ final class RdnsDefinitions
         $container->setDefinition(RdnsCandidateCapture::class, new Definition(RdnsCandidateCapture::class, [
             new Reference(RdnsCandidateStoreInterface::class),
             $clock,
+            $config['privacy']['ip_hash_secret'],
             $rdns['max_candidates'],
+            $rdns['max_candidates_per_network'],
         ]));
         $container->getDefinition(RequestClassifier::class)->setArgument('$rdnsTtl', $rdns['positive_ttl']);
         if ($container->hasDefinition(AiGuardListener::class)) {

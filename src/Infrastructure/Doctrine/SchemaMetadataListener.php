@@ -24,7 +24,7 @@ final readonly class SchemaMetadataListener
     private const ENTITY_NAMESPACE = 'Nowo\\AiGuardBundle\\Infrastructure\\Doctrine\\Entity\\';
 
     /** Exact-key columns (by field name). */
-    private const EXACT_FIELDS = ['id', 'zone', 'tenantRef', 'verdictClass', 'operatorId', 'entryId', 'action', 'wouldAction', 'reasonCode', 'ipPrefixHash', 'uaHash', 'keyEpoch', 'day', 'sourceUrl', 'status', 'contentHash', 'errorCode', 'correlationId', 'reference', 'kind', 'value', 'source', 'appealId', 'createdBy', 'revokedBy', 'activeKey', 'decisionId', 'allowKey', 'contactHash', 'resolvedBy', 'allowEntryId', 'openKey', 'address', 'addrHash'];
+    private const EXACT_FIELDS = ['id', 'zone', 'tenantRef', 'verdictClass', 'operatorId', 'entryId', 'action', 'wouldAction', 'reasonCode', 'ipPrefixHash', 'uaHash', 'keyEpoch', 'day', 'sourceUrl', 'status', 'contentHash', 'errorCode', 'correlationId', 'reference', 'kind', 'value', 'source', 'appealId', 'createdBy', 'revokedBy', 'activeKey', 'decisionId', 'allowKey', 'contactHash', 'resolvedBy', 'allowEntryId', 'openKey', 'address', 'addrHash', 'network'];
 
     /**
      * @param string $prefix the table prefix (`doctrine.table_prefix`)

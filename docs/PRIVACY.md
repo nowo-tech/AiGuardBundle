@@ -60,7 +60,7 @@ lookup needs it:
 
 | Data | Content | Kept |
 | --- | --- | --- |
-| `ai_guard_rdns_candidate` | the catalog entry id, the client address of a `declared_bot` claim of an entry checked by reverse DNS, the time first seen | until the next check, at most `rdns.candidate_ttl` (24 hours, the most allowed); the purge deletes older rows |
+| `ai_guard_rdns_candidate` | the catalog entry id, the client address of a `declared_bot` claim of an entry checked by reverse DNS, its /24 or /64 network, the time first seen | until the next check, at most `rdns.candidate_ttl` (24 hours, the most allowed); the purge deletes older rows |
 | `ai_guard_rdns_negative` | HMAC-SHA256 of the entry id and the address under `privacy.ip_hash_secret`, the entry id, the expiry | `rdns.negative_ttl` (1 hour by default) |
 | ranges file, source `rdns:<entry>` | the verified crawler addresses and their verification time | `rdns.positive_ttl` (7 days by default), at most `rdns.max_verified_per_entry` per entry |
 

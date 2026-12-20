@@ -15,10 +15,11 @@ use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
 interface RdnsCandidateStoreInterface
 {
     /**
-     * Adds a candidate unless it is already listed; above `$maxCandidates` rows the oldest are dropped, so a flood of
-     * fake claims cannot grow the table.
+     * Adds a candidate unless it is already listed or its network (IPv4 /24, IPv6 /64) already has `$maxPerNetwork`
+     * candidates of the entry; above `$maxCandidates` rows the oldest are dropped, so a flood of fake claims cannot
+     * grow the table and one network cannot evict the others (audit ZNW-L4). Returns whether a row was written.
      */
-    public function capture(string $entryId, string $address, DateTimeImmutable $now, int $maxCandidates): void;
+    public function capture(string $entryId, string $address, string $network, DateTimeImmutable $now, int $maxCandidates, int $maxPerNetwork): bool;
 
     /**
      * The oldest candidates, at most `$limit`.

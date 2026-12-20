@@ -6,9 +6,11 @@
     <entity name="Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardRdnsCandidate" table="ai_guard_rdns_candidate" read-only="true">
         <indexes>
             <index name="ai_guard_rdns_candidate_seen_idx" columns="first_seen"/>
+            <index name="ai_guard_rdns_candidate_network_idx" columns="entry_id,network"/>
         </indexes>
         <id name="entryId" type="string" column="entry_id" length="64"/>
         <id name="address" type="string" column="address" length="45"/>
+        <field name="network" type="string" column="network" length="64"/>
         <field name="firstSeen" type="datetime_immutable" column="first_seen"/>
     </entity>
 </doctrine-mapping>

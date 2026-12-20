@@ -12,6 +12,8 @@ use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
 
+use function count;
+use function in_array;
 use function is_numeric;
 use function is_string;
 use function max;
@@ -37,17 +39,30 @@ final readonly class DbalRdnsCandidateStore implements RdnsCandidateStoreInterfa
     /**
      * {@inheritDoc}
      */
-    public function capture(string $entryId, string $address, DateTimeImmutable $now, int $maxCandidates): void
+    public function capture(string $entryId, string $address, string $network, DateTimeImmutable $now, int $maxCandidates, int $maxPerNetwork): bool
     {
-        $table    = $this->tables->rdnsCandidate();
+        $table  = $this->tables->rdnsCandidate();
+        $listed = $this->connection->fetchFirstColumn(sprintf('SELECT address FROM %s WHERE entry_id = ? AND network = ? LIMIT %d', $table, max(1, $maxPerNetwork)), [$entryId, $network]);
+        if (in_array($address, $listed, true) || count($listed) >= $maxPerNetwork) {
+            return false;
+        }
         $mysql    = $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
         $inserted = (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement(
-            sprintf('INSERT INTO %s (entry_id, address, first_seen) VALUES (?, ?, ?) %s', $table, $mysql ? 'ON DUPLICATE KEY UPDATE entry_id = entry_id' : 'ON CONFLICT (entry_id, address) DO NOTHING'),
-            [$entryId, $address, self::date($now)],
+            sprintf('INSERT INTO %s (entry_id, address, network, first_seen) VALUES (?, ?, ?, ?) %s', $table, $mysql ? 'ON DUPLICATE KEY UPDATE entry_id = entry_id' : 'ON CONFLICT (entry_id, address) DO NOTHING'),
+            [$entryId, $address, $network, self::date($now)],
         ));
-        if ($inserted === 0) {
-            return;
+        if ($inserted > 0) {
+            $this->trim($table, $maxCandidates);
         }
+
+        return $inserted > 0; // 0: another worker listed it meanwhile
+    }
+
+    /**
+     * Drops the oldest rows above `$maxCandidates`.
+     */
+    private function trim(string $table, int $maxCandidates): void
+    {
         $count = $this->connection->fetchOne(sprintf('SELECT COUNT(*) FROM %s', $table));
         $total = is_numeric($count) ? (int) $count : 0;
         if ($total <= $maxCandidates) {

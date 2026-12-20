@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
 
+use function array_keys;
 use function array_slice;
 use function array_values;
 use function count;
@@ -24,13 +25,23 @@ final class InMemoryRdnsCandidates implements RdnsCandidateStoreInterface
     /** @var array<string, array{entry: string, expires: DateTimeImmutable}> */
     public array $negatives = [];
 
-    public function capture(string $entryId, string $address, DateTimeImmutable $now, int $maxCandidates): void
+    /** @var array<string, string> key => network */
+    public array $networks = [];
+
+    public function capture(string $entryId, string $address, string $network, DateTimeImmutable $now, int $maxCandidates, int $maxPerNetwork): bool
     {
-        $this->candidates[$entryId . '|' . $address] ??= new RdnsCandidate($entryId, $address, $now);
+        $key = $entryId . '|' . $address;
+        if (isset($this->candidates[$key]) || count(array_keys($this->networks, $entryId . '|' . $network, true)) >= $maxPerNetwork) {
+            return false;
+        }
+        $this->candidates[$key] = new RdnsCandidate($entryId, $address, $now);
+        $this->networks[$key]   = $entryId . '|' . $network;
         while (count($this->candidates) > $maxCandidates) {
             $oldest = $this->oldest(1)[0];
-            unset($this->candidates[$oldest->entryId . '|' . $oldest->address]);
+            unset($this->candidates[$oldest->entryId . '|' . $oldest->address], $this->networks[$oldest->entryId . '|' . $oldest->address]);
         }
+
+        return true;
     }
 
     public function oldest(int $limit): array
@@ -43,7 +54,7 @@ final class InMemoryRdnsCandidates implements RdnsCandidateStoreInterface
 
     public function delete(string $entryId, string $address): void
     {
-        unset($this->candidates[$entryId . '|' . $address]);
+        unset($this->candidates[$entryId . '|' . $address], $this->networks[$entryId . '|' . $address]);
     }
 
     public function isNegative(string $hash, DateTimeImmutable $now): bool
@@ -61,7 +72,7 @@ final class InMemoryRdnsCandidates implements RdnsCandidateStoreInterface
         $candidates = 0;
         foreach ($this->candidates as $key => $candidate) {
             if ($candidate->firstSeen < $candidatesBefore) {
-                unset($this->candidates[$key]);
+                unset($this->candidates[$key], $this->networks[$key]);
                 ++$candidates;
             }
         }

@@ -20,9 +20,16 @@ final readonly class RdnsCandidateCapture
 {
     /**
      * Creates the capture.
+     *
+     * @param string $secret key of the negative hashes (`privacy.ip_hash_secret`)
      */
-    public function __construct(private RdnsCandidateStoreInterface $candidates, private ClockInterface $clock, private int $maxCandidates = 5_000)
-    {
+    public function __construct(
+        private RdnsCandidateStoreInterface $candidates,
+        private ClockInterface $clock,
+        private string $secret,
+        private int $maxCandidates = 5_000,
+        private int $maxPerNetwork = 4,
+    ) {
     }
 
     /**
@@ -34,7 +41,9 @@ final readonly class RdnsCandidateCapture
     }
 
     /**
-     * Adds the candidate of a pending verdict; returns whether one was handed to the store.
+     * Adds the candidate of a pending verdict; returns whether a row was written. An address that failed the check
+     * within `rdns.negative_ttl` is not written again, nor one already listed or from a network (/24, /64) that has
+     * `rdns.max_candidates_per_network` candidates of the entry (audit ZNW-L4).
      */
     public function capture(Verdict $verdict, string $clientIp): bool
     {
@@ -42,8 +51,11 @@ final readonly class RdnsCandidateCapture
         if (!self::pending($verdict) || $verdict->entryId === null || $address === null) {
             return false;
         }
-        $this->candidates->capture($verdict->entryId, $address, $this->clock->now(), $this->maxCandidates);
+        $now = $this->clock->now();
+        if ($this->candidates->isNegative(RdnsAddress::negativeHash($this->secret, $verdict->entryId, $address), $now)) {
+            return false;
+        }
 
-        return true;
+        return $this->candidates->capture($verdict->entryId, $address, RdnsAddress::network($address), $now, $this->maxCandidates, $this->maxPerNetwork);
     }
 }

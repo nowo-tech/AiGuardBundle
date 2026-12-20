@@ -15,7 +15,6 @@ use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\ReverseDnsResolverInterface;
-use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsReport;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -27,7 +26,6 @@ use function array_slice;
 use function arsort;
 use function count;
 use function hash;
-use function hash_hmac;
 use function implode;
 use function ksort;
 
@@ -87,7 +85,7 @@ final readonly class RdnsVerifier
                 break;
             }
             $entry = $entries[$candidate->entryId] ?? null;
-            $hash  = $this->hashOf($candidate);
+            $hash  = RdnsAddress::negativeHash($this->secret, $candidate->entryId, $candidate->address);
             if (!$entry instanceof CatalogEntry || $candidate->firstSeen->getTimestamp() < $start->getTimestamp() - $this->candidateTtl
                 || isset($verified[$candidate->entryId][$candidate->address]) || $this->candidates->isNegative($hash, $start)) {
                 $this->candidates->delete($candidate->entryId, $candidate->address);
@@ -247,14 +245,6 @@ final readonly class RdnsVerifier
             $ranges[$source->url] = new SourceRanges($source, IpRangeSet::fromStrings(array_keys($addresses)), $now, hash('sha256', implode("\n", $lines)), $addresses);
         }
         $this->ranges->save($ranges);
-    }
-
-    /**
-     * The keyed hash of a candidate (never the address itself in the negative table).
-     */
-    private function hashOf(RdnsCandidate $candidate): string
-    {
-        return hash_hmac('sha256', 'rdns|' . $candidate->entryId . '|' . $candidate->address, $this->secret);
     }
 
     /**

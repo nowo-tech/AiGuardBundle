@@ -6,12 +6,15 @@ namespace Nowo\AiGuardBundle\Application\Rdns;
 
 use Nowo\AiGuardBundle\Domain\Catalog\Cidr;
 
+use function hash_hmac;
 use function inet_ntop;
 use function inet_pton;
 use function preg_match;
 use function str_ends_with;
+use function str_repeat;
 use function strlen;
 use function strtolower;
+use function substr;
 
 /**
  * Address and host-name rules of the reverse-DNS check (0.2.1): one canonical text form per address (IPv4-mapped IPv6
@@ -22,6 +25,9 @@ use function strtolower;
 final class RdnsAddress
 {
     /** Letters, digits and hyphens per label, dot-separated. */
+    /** Label of the negative hashes (house style, audit ZNW-I3). */
+    public const NEGATIVE_LABEL = 'nowo-ai-guard/rdns-negative/v1/';
+
     private const HOST = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/D';
 
     /**
@@ -33,6 +39,28 @@ final class RdnsAddress
         $text   = $packed === false ? false : inet_ntop($packed);
 
         return $text === false ? null : $text;
+    }
+
+    /**
+     * The network a candidate is counted in (audit ZNW-L4): the /24 of an IPv4 address, the /64 of an IPv6 one, as
+     * text (`192.0.2.0/24`, `2001:db8:1:2::/64`). The address must be canonical ({@see self::canonical()}).
+     */
+    public static function network(string $address): string
+    {
+        $packed = (string) @inet_pton($address);
+        $v4     = strlen($packed) === 4;
+        $prefix = $v4 ? substr($packed, 0, 3) . "\0" : substr($packed, 0, 8) . str_repeat("\0", 8);
+
+        return inet_ntop($prefix) . ($v4 ? '/24' : '/64');
+    }
+
+    /**
+     * The keyed hash of a failed address of an entry (never the address itself in the negative table). The label keeps
+     * it apart from every other use of `privacy.ip_hash_secret`.
+     */
+    public static function negativeHash(string $secret, string $entryId, string $address): string
+    {
+        return hash_hmac('sha256', self::NEGATIVE_LABEL . $entryId . '|' . $address, $secret);
     }
 
     /**

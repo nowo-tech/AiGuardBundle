@@ -56,21 +56,24 @@ final class RdnsFlowTest extends KernelTestCase
         self::assertStringContainsString('verified_bot', $after);
         self::assertStringContainsString('RDNS_VERIFIED:finder.crawler', $after);
 
-        // A known or negative address leaves no new candidate work; the sync runs the check unless told not to.
+        // A negative address is not listed again (ZNW-L4); the sync runs the check unless told not to.
         $this->request('/kb/page', 'FinderBot/2.1', '192.0.2.78');
-        [, $sync] = $this->command('nowo:ai-guard:catalog:sync');
-        self::assertStringContainsString('Reverse DNS: 0 checked, 0 verified, 0 rejected, 1 skipped', $sync);
-        $this->request('/kb/page', 'FinderBot/2.1', '192.0.2.78');
+        self::assertSame(0, $this->rows('ai_guard_rdns_candidate'));
+        $this->request('/kb/page', 'FinderBot/2.1', '192.0.2.79');
         foreach ([['--no-rdns' => true], ['--dry-run' => true], ['--source' => 'https://ranges.example.com/lister.txt']] as $input) {
             [, $skipped] = $this->command('nowo:ai-guard:catalog:sync', $input);
             self::assertStringNotContainsString('Reverse DNS', $skipped);
         }
         self::assertSame(1, $this->rows('ai_guard_rdns_candidate'));
+        [, $sync] = $this->command('nowo:ai-guard:catalog:sync');
+        self::assertStringContainsString('Reverse DNS: 1 checked, 0 verified, 1 rejected, 0 skipped', $sync);
+        $this->request('/kb/page', 'FinderBot/2.1', '192.0.2.80');
+        self::assertSame(1, $this->rows('ai_guard_rdns_candidate'));
 
         // Candidates older than the candidate TTL go with the purge, as do expired negatives.
         $this->clock()->sleep(90_000);
         [, $purge] = $this->command('nowo:ai-guard:purge');
-        self::assertStringContainsString('Deleted 1 reverse-DNS candidates and 1 expired reverse-DNS negatives.', $purge);
+        self::assertStringContainsString('Deleted 1 reverse-DNS candidates and 2 expired reverse-DNS negatives.', $purge);
     }
 
     #[Test]
@@ -103,7 +106,7 @@ final class RdnsFlowTest extends KernelTestCase
 
         // Rows left from when the check was on are deleted by the next purge (ZNW-L3).
         self::assertInstanceOf(DbalRdnsCandidateStore::class, $this->container()->get(RdnsCandidateStoreInterface::class));
-        $this->connection()->executeStatement("INSERT INTO nowo_ai_guard_rdns_candidate (entry_id, address, first_seen) VALUES ('finder.crawler', '192.0.2.77', '2026-12-17 09:59:00')");
+        $this->connection()->executeStatement("INSERT INTO nowo_ai_guard_rdns_candidate (entry_id, address, network, first_seen) VALUES ('finder.crawler', '192.0.2.77', '192.0.2.0/24', '2026-12-17 09:59:00')");
         $this->connection()->executeStatement("INSERT INTO nowo_ai_guard_rdns_negative (addr_hash, entry_id, expires_at) VALUES ('" . str_repeat('a', 64) . "', 'finder.crawler', '2026-12-17 10:30:00')");
         [, $purge] = $this->command('nowo:ai-guard:purge');
         self::assertStringContainsString('Deleted 1 reverse-DNS candidates and 1 expired reverse-DNS negatives.', $purge);

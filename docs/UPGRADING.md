@@ -33,8 +33,10 @@ creates them). Generate your migration from the mapping; on MySQL it amounts to:
 CREATE TABLE nowo_ai_guard_rdns_candidate (
     entry_id VARCHAR(64) NOT NULL,
     address VARCHAR(45) NOT NULL,
+    network VARCHAR(64) NOT NULL,
     first_seen DATETIME NOT NULL,
     INDEX nowo_ai_guard_rdns_candidate_seen_idx (first_seen),
+    INDEX nowo_ai_guard_rdns_candidate_network_idx (entry_id, network),
     PRIMARY KEY (entry_id, address)
 );
 CREATE TABLE nowo_ai_guard_rdns_negative (

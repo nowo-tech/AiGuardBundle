@@ -91,7 +91,7 @@ final class RdnsVerifierTest extends TestCase
     #[Test]
     public function onlyPendingVerdictsWithAnAddressAreCaptured(): void
     {
-        $capture = new RdnsCandidateCapture($this->candidates, $this->clock, 2);
+        $capture = new RdnsCandidateCapture($this->candidates, $this->clock, self::SECRET, 3, 2);
         $pending = $this->classify('FinderBot/2.0', '192.0.2.50');
         self::assertSame(VerdictClass::DeclaredBot, $pending->class);
         self::assertContains(RequestClassifier::RDNS_PENDING, $pending->evidence);
@@ -100,13 +100,25 @@ final class RdnsVerifierTest extends TestCase
         self::assertFalse($capture->capture(Make::verdict(VerdictClass::DeclaredBot), '192.0.2.50'));
         self::assertFalse($capture->capture($pending, 'not-an-address'));
         self::assertTrue($capture->capture($pending, '::ffff:192.0.2.50'));
-        self::assertTrue($capture->capture($pending, '192.0.2.50'));
+        self::assertFalse($capture->capture($pending, '192.0.2.50'), 'already listed');
         self::assertSame(['finder.crawler|192.0.2.50'], array_keys($this->candidates->candidates));
+
+        // At most two per /24 or /64 (ZNW-L4); the global cap of three drops the oldest.
         $this->clock->sleep(1);
-        $capture->capture($pending, '192.0.2.51');
+        self::assertTrue($capture->capture($pending, '192.0.2.51'));
+        self::assertFalse($capture->capture($pending, '192.0.2.52'), 'network full');
         $this->clock->sleep(1);
-        $capture->capture($pending, '192.0.2.52');
-        self::assertSame(['finder.crawler|192.0.2.51', 'finder.crawler|192.0.2.52'], array_keys($this->candidates->candidates));
+        self::assertTrue($capture->capture($pending, '2001:db8:1:2::1'));
+        self::assertTrue($capture->capture($pending, '2001:db8:1:2:ffff::1'));
+        self::assertFalse($capture->capture($pending, '2001:db8:1:2::9'), 'network full');
+        self::assertSame(['finder.crawler|192.0.2.51', 'finder.crawler|2001:db8:1:2::1', 'finder.crawler|2001:db8:1:2:ffff::1'], array_keys($this->candidates->candidates));
+
+        // A fresh negative is not written again.
+        $this->candidates->markNegative(RdnsAddress::negativeHash(self::SECRET, self::ENTRY, '198.51.100.9'), self::ENTRY, $this->clock->now()->modify('+1 hour'));
+        self::assertFalse($capture->capture($pending, '198.51.100.9'));
+        self::assertSame('192.0.2.0/24', RdnsAddress::network('192.0.2.200'));
+        self::assertSame('2001:db8:1:2::/64', RdnsAddress::network('2001:db8:1:2:3:4:5:6'));
+        self::assertSame(hash_hmac('sha256', 'nowo-ai-guard/rdns-negative/v1/a|192.0.2.1', 'k'), RdnsAddress::negativeHash('k', 'a', '192.0.2.1'));
 
         // No pending mark without an address, with rDNS off, for an entry with ranges, or with stale ranges.
         self::assertNotContains(RequestClassifier::RDNS_PENDING, $this->classify('FinderBot/2.0', '')->evidence);
@@ -147,7 +159,7 @@ final class RdnsVerifierTest extends TestCase
         self::assertSame(0, $report->expired);
         self::assertSame([], $this->candidates->candidates);
         self::assertCount(4, $this->candidates->negatives);
-        self::assertArrayHasKey(hash_hmac('sha256', 'rdns|finder.crawler|192.0.2.2', self::SECRET), $this->candidates->negatives);
+        self::assertArrayHasKey(RdnsAddress::negativeHash(self::SECRET, 'finder.crawler', '192.0.2.2'), $this->candidates->negatives);
         self::assertNotContains('ptr 192.0.2.8', $resolver->asked);
         self::assertNotContains('forward d.crawl.finder.example', $resolver->asked);
         self::assertSame(['info: AI guard reverse-DNS lookup failed; address not verified.'], $logger->lines);
@@ -295,7 +307,7 @@ final class RdnsVerifierTest extends TestCase
      */
     private function candidate(string $address, int $offset, string $entry = self::ENTRY): void
     {
-        $this->candidates->capture($entry, $address, (new DateTimeImmutable(Make::NOW))->setTimestamp(strtotime(Make::NOW) + $offset), 100);
+        $this->candidates->capture($entry, $address, $address, (new DateTimeImmutable(Make::NOW))->setTimestamp(strtotime(Make::NOW) + $offset), 100, 100);
     }
 
     /**

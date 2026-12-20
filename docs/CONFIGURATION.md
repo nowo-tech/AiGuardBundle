@@ -112,6 +112,7 @@ nowo_ai_guard:
     rdns:                         # 0.2.1: reverse-DNS check of entries without a range feed (needs decisions.store: dbal)
         enabled: false
         max_candidates: 5000      # addresses waiting for a check (the oldest are dropped first)
+        max_candidates_per_network: 4   # per entry and IPv4 /24 or IPv6 /64, 1..100
         candidate_ttl: 86400      # seconds a waiting address is kept, 60..86400 (purged after)
         positive_ttl: 604800      # seconds a verified address counts, 3600..2592000
         negative_ttl: 3600        # seconds a failed address is not checked again, 60..86400
@@ -277,7 +278,8 @@ through the same plausibility gate.
 Some operators publish no ranges and document reverse DNS instead (`verification.dns_suffixes` in the catalog). With
 `rdns.enabled: true` (0.2.1, off by default) a claim of such an entry stays `declared_bot` with the evidence
 `RDNS_PENDING`, and its address is written as a candidate after the response is sent (`kernel.terminate`, never in the
-Messenger message). The request path does no DNS lookup, no database read and takes no lock.
+Messenger message), unless it is already listed, failed the check within `negative_ttl`, or its network (IPv4 /24,
+IPv6 /64) already has `max_candidates_per_network` candidates of the entry. The request path does no DNS lookup, no database read and takes no lock.
 
 `nowo:ai-guard:catalog:sync` (unless `--no-rdns`, `--source` or `--dry-run`) and `nowo:ai-guard:rdns:verify` check the
 oldest candidates with forward-confirmed reverse DNS: the PTR name must end with one of the entry's suffixes at a label

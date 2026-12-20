@@ -18,7 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   addresses are stored in the ranges file as the source `rdns:<entry>` (at most `rdns.max_verified_per_entry`) and make
   a claim `verified_bot` with `RDNS_VERIFIED:<entry>` for `rdns.positive_ttl`; failures are remembered for
   `rdns.negative_ttl` as an HMAC of the entry and the address. Reverse DNS never makes a request `spoofed_bot`.
-- New tables `ai_guard_rdns_candidate` (entry, address, first seen; purged after `rdns.candidate_ttl`, at most 24
+- At most `rdns.max_candidates_per_network` (default 4) candidates per entry and IPv4 /24 or IPv6 /64; an address
+  already listed or with a fresh negative is not written again.
+- New tables `ai_guard_rdns_candidate` (entry, address, network, first seen; purged after `rdns.candidate_ttl`, at most 24
   hours) and `ai_guard_rdns_negative` (keyed hash, entry, expiry), with read-only ORM mappings (attributes and XML).
 - Built-in DNS client (`DnsResolver`, UDP with a TCP retry on truncation, the resolvers of `rdns.nameservers` or
   `/etc/resolv.conf`, answer id and question checked, name compression bounded) behind the new

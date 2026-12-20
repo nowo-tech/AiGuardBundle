@@ -574,6 +574,7 @@ final class ConfigurationTree
                 ->children()
                     ->booleanNode('enabled')->defaultFalse()->end()
                     ->integerNode('max_candidates')->info('Most candidate addresses kept (the oldest are dropped).')->min(1)->max(100_000)->defaultValue(5000)->end()
+                    ->integerNode('max_candidates_per_network')->info('Most candidates of one entry from one IPv4 /24 or IPv6 /64 (one network cannot evict the others).')->min(1)->max(100)->defaultValue(4)->end()
                     ->integerNode('candidate_ttl')->info('Seconds a raw candidate address is kept (at most 24 h).')->min(60)->max(86_400)->defaultValue(86_400)->end()
                     ->integerNode('positive_ttl')->info('Seconds a verified address counts.')->min(3600)->max(2_592_000)->defaultValue(604_800)->end()
                     ->integerNode('negative_ttl')->info('Seconds a failed address (kept as a keyed hash) is not looked up again.')->min(60)->max(86_400)->defaultValue(3600)->end()
