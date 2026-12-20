@@ -50,7 +50,7 @@ final readonly class CatalogStatus
         foreach ($sources as $url => $source) {
             $ranges   = $accepted[$url] ?? null;
             $stale    = $source->isSupported() && ($ranges === null || $now - $ranges->fetchedAt->getTimestamp() > $this->maxAgeSeconds);
-            $status[] = new SourceStatus($url, $source->format, $entries[$url], $ranges?->fetchedAt, $ranges?->ranges->count() ?? 0, $latest[$url] ?? null, $stale);
+            $status[] = new SourceStatus($url, $source->format, $entries[$url], $ranges?->fetchedAt, $ranges?->ranges->count() ?? 0, $latest[$url] ?? null, $stale, $source->isSupported());
         }
 
         return $status;
