@@ -17,6 +17,7 @@
 composer require nowo-tech/ai-guard-bundle
 # optional
 composer require symfony/messenger    # write decisions from a worker (decisions.transport: messenger)
+composer require nowo-tech/ui-kit-bundle nowo-tech/form-kit-bundle symfony/form symfony/security-csrf   # admin pages (ui.enabled)
 ```
 
 The package depends on `nowo-tech/ai-crawler-catalog` `^0.1` (the crawler data),
@@ -75,6 +76,9 @@ manager named by `doctrine.entity_manager` (the default one otherwise). The enti
 through DBAL. On MySQL and MariaDB the identifier columns use a binary collation so they compare exactly.
 
 With `decisions.store: none` no table and no Doctrine is needed: decisions only reach events and logs.
+
+Upgrading from 0.1: add the `reference` column and run `nowo:ai-guard:decisions:backfill-reference` once (see
+[UPGRADING.md](UPGRADING.md#to-020)).
 
 ## Load the vendor ranges
 

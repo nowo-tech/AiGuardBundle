@@ -32,6 +32,9 @@ final class ConfigurationTree
     /** Actions refused in this version, with the version that adds them. */
     public const LATER_ACTIONS = ['challenge' => '0.2', 'throttle' => '0.4', 'flag' => '0.4'];
 
+    /** `security.access_checker` value of the demo checker. */
+    public const ALLOW_ALL = 'allow_all';
+
     /** Release of the identity stage (`authenticated` conditions, `allow_evidence_block`). */
     public const IDENTITY_STAGE = '0.4';
 
@@ -54,7 +57,13 @@ final class ConfigurationTree
             ->scalarNode('tenant_policy_provider')->info('Service id of a TenantPolicyProviderInterface (default: instance policy).')->defaultNull()->end();
         self::catalog($children);
         self::storage($children);
+        self::ui($children);
         $children->end();
+        $root
+            ->validate()
+                ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['security'] ?? null) && ($config['security']['access_checker'] ?? null) === self::ALLOW_ALL && ($config['security']['allow_unauthenticated'] ?? false) !== true)
+                ->thenInvalid('nowo_ai_guard.security.access_checker: allow_all lets anybody in and is for demos only; it needs security.allow_unauthenticated: true.')
+            ->end();
     }
 
     /**
@@ -282,6 +291,41 @@ final class ConfigurationTree
                 ->addDefaultsIfNotSet()
                 ->children()
                     ->integerNode('max_attempts')->min(1)->max(10)->defaultValue(3)->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `ui` and `security` (admin pages, REQ-UI-002 house access pattern).
+     */
+    private static function ui(NodeBuilder $children): void
+    {
+        $roles = static fn (string $name, string $info): ArrayNodeDefinition => (new ArrayNodeDefinition($name))
+            ->info($info)
+            ->scalarPrototype()->cannotBeEmpty()->end()
+            ->defaultValue(['ROLE_ADMIN']);
+        $children
+            ->arrayNode('ui')
+                ->info('Admin pages (UiKit / FormKit); import the routes with type nowo_ai_guard.')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->defaultFalse()->end()
+                    ->scalarNode('path_prefix')
+                        ->defaultValue('/admin/ai-guard')
+                        ->validate()->ifTrue(static fn (mixed $prefix): bool => !is_string($prefix) || preg_match('#^(/[A-Za-z0-9._~-]+)+$#D', $prefix) !== 1)->thenInvalid('nowo_ai_guard.ui.path_prefix: a path such as /admin/ai-guard (no trailing slash), got %s.')->end()
+                    ->end()
+                    ->scalarNode('layout')->info('Twig layout of the pages (null: nowo_ui_kit.layouts.admin).')->defaultNull()->end()
+                    ->integerNode('per_page')->min(5)->max(200)->defaultValue(25)->end()
+                ->end()
+            ->end()
+            ->arrayNode('security')
+                ->info('Who may use the admin pages (REQ-UI-002).')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->append($roles('access_roles', 'Roles that may view the pages.'))
+                    ->append($roles('manage_roles', 'Roles that may change policy, settings and appeals (from 0.2 S2).'))
+                    ->scalarNode('access_checker')->info('Service id of an AiGuardAccessCheckerInterface, or allow_all (demos only).')->defaultNull()->end()
+                    ->booleanNode('allow_unauthenticated')->info('Demos only: pages without a signed-in user (actor "anonymous", no roles).')->defaultFalse()->end()
                 ->end()
             ->end();
     }

@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Read-only admin pages (`ui.enabled: false` by default; import the routes with `type: nowo_ai_guard`, prefix
+  `ui.path_prefix`, default `/admin/ai-guard`): an overview of the last 7 and 30 days from the daily aggregates (hits,
+  blocks, what observe zones would block or challenge, spoofed claims, catalog health, breakdown per zone, class and
+  action, top operators), the decision list (keyset pager, filters by zone, class, operator, action, would-action,
+  tenant and date) with the search by the reference shown on the 403 page (case-insensitive, `I` / `L` read as `1`,
+  `O` as `0`), the decision page (codes, rule, evidence, catalog version, the first 8 hex characters of the prefix
+  hash, the User-Agent excerpt only for bot classes) and the catalog status per source. UiKit scaffolds, a FormKit
+  filter form, 10 locales.
+- House access pattern for the pages (REQ-UI-002): `security.access_roles` / `manage_roles` (default `ROLE_ADMIN`),
+  `security.access_checker` (an `AiGuardAccessCheckerInterface` service, or `allow_all` for demos, which needs
+  `allow_unauthenticated: true`), the `nowo_ai_guard.access_check` event (`AiGuardAccessCheckEvent`: grant or deny,
+  per page and per decision, with the tenant of the decision or of the filter), `ActorResolverInterface` (default:
+  the signed-in user's identifier and reachable roles). The default checker treats role holders as instance admins.
+- `reference` column on `ai_guard_decision` (CHAR(10), indexed), written for every new row, and
+  `nowo:ai-guard:decisions:backfill-reference [--chunk=1000]` for rows stored before (idempotent).
+- Ports `DecisionReaderInterface` (admin reads, never on the request path) and `DecisionReferenceBackfillInterface`.
+- `ui.enabled` fails the build without UiKit, FormKit, TwigBundle, SecurityBundle (unless
+  `security.allow_unauthenticated`), forms, the translator or CSRF protection.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

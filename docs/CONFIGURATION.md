@@ -14,6 +14,7 @@
 - [Doctrine](#doctrine)
 - [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
 - [Host ports](#host-ports)
+- [Admin pages](#admin-pages)
 
 The tree is strict: an unknown key, an unknown class, purpose or band, an invalid pattern or a zone id outside
 `[a-z0-9_]{1,64}` fails the container build. The actions `challenge`, `throttle` and `flag` are refused with a
@@ -65,6 +66,16 @@ nowo_ai_guard:
         mapping: xml              # xml | attribute
     write_unit:
         max_attempts: 3           # replays after a deadlock / lock wait / serialization failure
+    ui:
+        enabled: false            # read-only admin pages (UiKit / FormKit); routes: type nowo_ai_guard
+        path_prefix: /admin/ai-guard
+        layout: ~                 # Twig layout of the pages (null: nowo_ui_kit.layouts.admin)
+        per_page: 25              # 5..200
+    security:                     # REQ-UI-002 house access pattern
+        access_roles: [ROLE_ADMIN]    # view the pages
+        manage_roles: [ROLE_ADMIN]    # change policy, settings and appeals (used from the next 0.2 slices)
+        access_checker: ~         # service id: AiGuardAccessCheckerInterface, or allow_all (demos only)
+        allow_unauthenticated: false  # demos only; allow_all needs it
 ```
 
 ## Modes
@@ -200,3 +211,20 @@ reads; no query on the hot path). If it throws, the request is allowed and the e
 | `tenant_policy_provider` | `Domain\Port\TenantPolicyProviderInterface` | the instance policy for every tenant |
 
 See [USAGE.md](USAGE.md#tenants).
+
+## Admin pages
+
+`ui.enabled: true` registers the read-only admin pages under `ui.path_prefix` (overview, decisions, decision,
+catalog); import them once with `resource: .` and `type: nowo_ai_guard` in your routes. The build fails without
+UiKit, FormKit, TwigBundle, SecurityBundle (unless `security.allow_unauthenticated`), `framework.form`, the
+translator or `framework.csrf_protection`.
+
+Access (REQ-UI-002): every page asks `AiGuardAccessCheckerInterface::can(actor, action, tenant)` and then dispatches
+`nowo_ai_guard.access_check` (`AiGuardAccessCheckEvent`: `grant()` / `deny()`, with the actor, the action, the tenant
+and the record id). The default checker grants view actions to `security.access_roles` and change actions to
+`security.manage_roles` (role hierarchy applied); role holders are instance admins and see every tenant. To scope
+admins to a tenant, set `security.access_checker` to your checker or listen to the event: the decision page passes the
+decision's tenant, the list the tenant of its filter. Nobody signed in is denied unless `allow_unauthenticated`
+(actor `anonymous`, no roles; with `access_checker: allow_all` everybody passes — demos only). Protect the prefix with
+your firewall as well.
+

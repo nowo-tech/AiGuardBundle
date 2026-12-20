@@ -20,8 +20,12 @@
 | `tenant_ref` | the tenant reference from your resolver |
 | `route_name`, `correlation_id` | route and correlation id of the request |
 | verdict and decision | class, operator, entry, purpose, band, evidence codes, action, would-be action, reason, rule reference |
+| `reference` | the 10-character reference of the 403 page, derived from the random tail of the decision id (0.2) |
 
 Aggregates hold no hash, only counts per day, zone, tenant, class, operator, purpose and actions.
+
+The admin pages (0.2) show these rows to `security.access_roles` holders, with the prefix hash cut to 8 hex characters,
+without the User-Agent hash, and the excerpt only for bot classes.
 
 ## What is never stored
 

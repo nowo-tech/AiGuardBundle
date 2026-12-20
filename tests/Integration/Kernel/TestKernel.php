@@ -6,6 +6,7 @@ namespace Nowo\AiGuardBundle\Tests\Integration\Kernel;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Routing\AiGuardRouteLoader;
 use Nowo\AiGuardBundle\NowoAiGuardBundle;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\HeadlessDetector;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\HostTenants;
@@ -14,16 +15,23 @@ use Nowo\AiGuardBundle\Tests\Fixtures\Host\PlainController;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\RecordingLogger;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\ThrowingConfigProvider;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
+use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\OutboundUrlGuardBundle\NowoOutboundUrlGuardBundle;
+use Nowo\UiKitBundle\NowoUiKitBundle;
+use ReflectionClass;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 
 use function array_replace_recursive;
 use function dirname;
@@ -34,7 +42,9 @@ use function sys_get_temp_dir;
 /**
  * Kernel of the integration tests: FrameworkBundle, DoctrineBundle (SQLite or `NOWO_TEST_DATABASE_URL`),
  * OutboundUrlGuard, the bundle, and on request TwigBundle (`twig`), an in-memory Messenger transport (`messenger`),
- * the multi-tenant host ports (`tenants`), a host detector (`detector`). Clock: MockClock at 2026-12-17 10:00 UTC.
+ * the multi-tenant host ports (`tenants`), a host detector (`detector`), the admin pages (`ui`: Twig, UiKit, FormKit,
+ * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`).
+ * Clock: MockClock at 2026-12-17 10:00 UTC.
  *
  * Host kinds (REQ-ARCH-001): `standard` = attribute mapping on the default entity manager; `ddd` = XML mapping on a
  * second entity manager `guard` over its own connection.
@@ -70,8 +80,17 @@ final class TestKernel extends Kernel
         if (!$this->feature('no_outbound_bundle')) {
             yield new NowoOutboundUrlGuardBundle();
         }
-        if ($this->feature('twig')) {
+        if ($this->feature('twig') || $this->feature('ui')) {
             yield new TwigBundle();
+        }
+        if ($this->feature('ui')) {
+            if (!$this->feature('no_security')) {
+                yield new SecurityBundle();
+            }
+            if (!$this->feature('no_ui_kit')) {
+                yield new NowoUiKitBundle();
+            }
+            yield new NowoFormKitBundle();
         }
         yield new NowoAiGuardBundle();
     }
@@ -107,6 +126,7 @@ final class TestKernel extends Kernel
         $routes->add('health', '/health')->controller([PlainController::class, 'page']);
         $routes->add('other', '/other')->controller([PlainController::class, 'page']);
         $routes->add('profiler', '/_profiler/x')->controller([PlainController::class, 'page']);
+        $routes->import('.', AiGuardRouteLoader::TYPE);
     }
 
     protected function build(ContainerBuilder $container): void
@@ -125,6 +145,12 @@ final class TestKernel extends Kernel
                 $container->setParameter('test.' . $feature, true);
             }
         }
+        if ($this->feature('ui')) {
+            // symfony/form is a dev requirement here and twig-bundle a runtime one of a dependency, so TwigBundle's
+            // willBeAvailable() skips its form services; a host requires symfony/form itself and gets them.
+            $twig = dirname((string) (new ReflectionClass(TwigBundle::class))->getFileName()) . '/Resources/config';
+            (new PhpFileLoader($container, new FileLocator($twig)))->load('form.php');
+        }
         $container->addCompilerPass(new TestOverridesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -1000);
     }
 
@@ -138,6 +164,12 @@ final class TestKernel extends Kernel
             'php_errors'            => ['log' => true],
             'translator'            => ['fallbacks' => ['en']],
             'router'                => ['utf8' => true],
+            'form'                  => $this->feature('ui'),
+            'property_access'       => $this->feature('ui'),
+            'validation'            => $this->feature('ui'),
+            'assets'                => $this->feature('ui'),
+            'csrf_protection'       => $this->feature('ui') && !$this->feature('no_csrf'),
+            'session'               => $this->feature('ui') ? ['storage_factory_id' => 'session.storage.factory.mock_file'] : false,
             'messenger'             => $this->feature('messenger') ? ['transports' => ['async' => 'in-memory://'], 'routing' => [RecordAiGuardDecision::class => 'async']] : false,
         ]);
         $url = TestDatabase::url();
@@ -153,8 +185,22 @@ final class TestKernel extends Kernel
                 ]
                 : ['dbal' => ['url' => $url], 'orm' => $orm]);
         }
-        if ($this->feature('twig')) {
+        if ($this->feature('twig') || $this->feature('ui')) {
             $container->extension('twig', ['strict_variables' => true]);
+        }
+        if ($this->feature('form_profile')) {
+            $container->extension('nowo_form_kit', ['profiles' => ['ai_guard' => ['alias' => 'ai_guard', 'translation_domain' => 'NowoAiGuardBundle', 'auto_help' => false]]]);
+        }
+        if ($this->feature('ui') && !$this->feature('no_security')) {
+            $container->extension('security', [
+                'password_hashers' => [InMemoryUser::class => 'plaintext'],
+                'providers'        => ['users' => ['memory' => ['users' => [
+                    'admin'  => ['password' => 'pw', 'roles' => ['ROLE_SUPER']],
+                    'viewer' => ['password' => 'pw', 'roles' => ['ROLE_USER']],
+                ]]]],
+                'role_hierarchy' => ['ROLE_SUPER' => ['ROLE_ADMIN']],
+                'firewalls'      => ['main' => ['stateless' => true, 'http_basic' => null, 'provider' => 'users']],
+            ]);
         }
         $defaults = [
             'mode'         => 'enforce',

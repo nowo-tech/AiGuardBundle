@@ -16,9 +16,9 @@ Deptrac enforces the layers (`deptrac.yaml`, REQ-ARCH-001/002):
 | Layer | Namespace | May use |
 | --- | --- | --- |
 | Domain | `Domain\*` (Model, Catalog, Policy, Decision, Event, Port, Exception) | PSR clock/log/event contracts only |
-| Application | `Application\*` (RequestClassifier, PolicyEvaluator, GuardRequest, DecisionRecordFactory, Purger, Catalog\*) | Domain |
+| Application | `Application\*` (RequestClassifier, PolicyEvaluator, GuardRequest, DecisionRecordFactory, Purger, Catalog\*, Admin\OverviewReport) | Domain |
 | Infrastructure | `Infrastructure\{Catalog,Http,Dbal,Doctrine,Support}` | Domain, Application, Doctrine, the catalog package, OutboundUrlGuard |
-| UI | `Infrastructure\Symfony\{Http,Command,Attribute}` | the above, Symfony HttpKernel / Console / Twig |
+| UI | `Infrastructure\Symfony\{Http,Command,Attribute,Controller,Form,Security,Routing,Event,View}` | the above, Symfony HttpKernel / Console / Form / Security / Twig, UiKit, FormKit |
 | Composition | `Infrastructure\Symfony\DependencyInjection`, `NowoAiGuardBundle` | everything |
 | Bridge | `Bridge\Messenger` | Domain, Messenger |
 
@@ -65,7 +65,9 @@ uses the entity manager's unit of work, so it never flushes, clears or resets a 
 Ports (`Domain\Port`): `AiGuardConfigProviderInterface`, `TenantResolverInterface`, `TenantPolicyProviderInterface`,
 `DetectorInterface`, `DecisionSinkInterface`, `DecisionStoreInterface`, `CatalogStateStoreInterface`,
 `RangesStoreInterface`, `RangesFetcherInterface`, `CatalogDataInterface`, `CatalogSnapshotProviderInterface`,
-`IdGeneratorInterface`, `WriteRunnerInterface`. Events in `Domain\Event`.
+`IdGeneratorInterface`, `WriteRunnerInterface`, and for the admin pages `DecisionReaderInterface`,
+`DecisionReferenceBackfillInterface`, `AiGuardAccessCheckerInterface`, `ActorResolverInterface`. Events in
+`Domain\Event`; the access event `nowo_ai_guard.access_check` in `Infrastructure\Symfony\Event`.
 
 ## Planned slots
 

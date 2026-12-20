@@ -15,6 +15,7 @@
 - [Blocked page](#blocked-page)
 - [Console](#console)
 - [Reading the stored data](#reading-the-stored-data)
+- [Admin pages](#admin-pages)
 
 ## How a request is handled
 
@@ -196,6 +197,7 @@ php bin/console nowo:ai-guard:catalog:import URL FILE [--dry-run] [--accept-chan
 php bin/console nowo:ai-guard:catalog:status
 php bin/console nowo:ai-guard:classify --ua='...' [--ip=...] [--path=/] [--host=...] [--method=GET] [--route=...]
 php bin/console nowo:ai-guard:purge
+php bin/console nowo:ai-guard:decisions:backfill-reference [--chunk=1000]
 ```
 
 `classify` shows the zone, verdict, evidence and decision a request would get, without recording it.
@@ -204,5 +206,21 @@ php bin/console nowo:ai-guard:purge
 
 `nowo_ai_guard_daily_stat` answers "how much AI traffic, from whom, for what, and what did we do" per day and zone;
 `nowo_ai_guard_decision` holds the recent notable decisions with their reason code, rule reference and reference id.
-`DbalDecisionStore::dailyStats($from, $to)` returns the aggregates for a date range. An admin UI comes in 0.2 (see
-[ROADMAP.md](ROADMAP.md)).
+`DecisionReaderInterface` (`DbalDecisionReader`) reads them: a keyset page of decision rows, one row by id, the
+aggregates of a day range summed per key. The admin pages use it.
+
+## Admin pages
+
+With `ui.enabled: true` (see [CONFIGURATION.md](CONFIGURATION.md#admin-pages)):
+
+| Page | Path | Shows |
+| --- | --- | --- |
+| Overview | `{prefix}/` | last 7 and 30 UTC days from the aggregates: hits, blocks, what observe zones and dry-run rules would block or challenge, spoofed claims, catalog health, per zone × class × action, top operators |
+| Decisions | `{prefix}/decisions` | stored decisions, newest first, 25 a page (`ui.per_page`), filters zone, class, operator, action, would-action, tenant, from / to (UTC days); `q` searches by reference |
+| Decision | `{prefix}/decisions/{id}` | codes, rule reference, evidence, catalog version, the first 8 hex characters of the prefix hash, the User-Agent excerpt for bot classes only |
+| Catalog | `{prefix}/catalog` | per ranges source: entries, accepted ranges and their age, networks, last sync and error, state |
+
+A visitor quotes the 10-character reference of the 403 page; type it in the search box in any case (`I` and `L` are
+read as `1`, `O` as `0`). The pages render the UiKit scaffolds (themed once for every house bundle), answer
+`Cache-Control: no-store` and `X-Robots-Tag: noindex`, and only read: nothing on them changes data.
+

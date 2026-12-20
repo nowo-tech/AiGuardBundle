@@ -114,8 +114,12 @@ address, a User-Agent or a feed body.
 
 ## Permissions and exposure
 
-No route, no controller, no form. The console commands are for operators with shell access. `classify` neither stores
-nor dispatches.
+Without `ui.enabled` the bundle has no route, no controller and no form. With it, four read-only GET pages under
+`ui.path_prefix`, each behind `AiGuardGuard` (house access pattern: checker, then the `nowo_ai_guard.access_check`
+event; nobody signed in is denied unless `allow_unauthenticated`). The decision page checks a second time with the
+decision's tenant. The pages never show a client address (none is stored), a full hash or the User-Agent hash; the
+User-Agent excerpt only for bot classes. The console commands are for operators with shell access. `classify` neither
+stores nor dispatches.
 
 ## Limits, DoS and timeouts
 
@@ -125,7 +129,9 @@ chunks.
 
 ## CSRF and admin UI
 
-None in 0.1. The admin UI (0.2) will follow the house access pattern with CSRF-protected forms.
+The 0.2 pages only read; the filter form is a GET form without CSRF (it changes nothing), the cursor of the list is
+validated by shape and only orders rows (a tampered one is the first page). The build requires CSRF protection for the
+change forms of the next 0.2 slices.
 
 ## Dependency and updates
 

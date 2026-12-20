@@ -50,7 +50,10 @@ kernel serving thousands of requests of several tenants while the ranges change.
   User-Agent hash and, for bot classes only, a 256-byte User-Agent excerpt.
 - **Extensible:** your own evidence detectors (`#[AsAiGuardDetector]`), events `AiTrafficClassified`,
   `AiPolicyEnforced`, `AiCatalogUpdated`, `AiCatalogSyncFailed`.
-- **Console:** `nowo:ai-guard:catalog:sync`, `catalog:import`, `catalog:status`, `classify`, `purge`.
+- **Admin pages (0.2, opt-in):** overview of the last 7 / 30 days, decision search by the 403 reference, decision
+  details, catalog status; UiKit / FormKit, house access pattern (roles, checker port, access event with the tenant).
+- **Console:** `nowo:ai-guard:catalog:sync`, `catalog:import`, `catalog:status`, `classify`, `purge`,
+  `decisions:backfill-reference`.
 
 ## Installation
 

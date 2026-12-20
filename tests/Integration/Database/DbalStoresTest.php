@@ -10,8 +10,14 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Tools\SchemaTool;
 use Nowo\AiGuardBundle\Domain\Catalog\CatalogState;
+use Nowo\AiGuardBundle\Domain\Decision\DecisionCursor;
+use Nowo\AiGuardBundle\Domain\Decision\DecisionFilter;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionRecord;
+use Nowo\AiGuardBundle\Domain\Decision\StoredDecision;
+use Nowo\AiGuardBundle\Domain\Model\DecisionId;
+use Nowo\AiGuardBundle\Domain\Model\DecisionReference;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalCatalogStateStore;
+use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionReader;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionStore;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\TableNames;
 use Nowo\AiGuardBundle\Tests\Support\SequenceIds;
@@ -20,6 +26,9 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
+use function array_map;
+use function array_unique;
+use function array_values;
 use function dirname;
 use function sprintf;
 use function str_repeat;
@@ -66,6 +75,48 @@ final class DbalStoresTest extends TestCase
         self::assertSame(1, TestDatabase::number($stats[0]['hits']));
         self::assertSame(2, TestDatabase::number($stats[1]['hits']));
         self::assertSame('', $stats[1]['tenant_ref']);
+    }
+
+    #[Test]
+    public function theAdminReaderPagesSearchesAndSumsOnEveryPlatform(): void
+    {
+        for ($i = 1; $i <= 5; ++$i) {
+            $this->decisions->record($this->record(sprintf('00000000-0000-7000-8000-%012d', $i), true, $i === 5 ? 'log' : 'block', sprintf('2026-12-17T10:00:0%d.000000+00:00', $i % 3)));
+        }
+        $reader = new DbalDecisionReader($this->connection, new TableNames());
+        $first  = $reader->page(new DecisionFilter(), null, 2);
+        self::assertCount(2, $first->rows);
+        self::assertNotNull($first->next);
+        $seen = [];
+        for ($page = $first;; $page = $reader->page(new DecisionFilter(), $page->next, 2)) {
+            foreach ($page->rows as $row) {
+                $seen[] = $row->id;
+            }
+            if (!$page->next instanceof DecisionCursor) {
+                break;
+            }
+        }
+        self::assertCount(5, $seen);
+        self::assertSame($seen, array_values(array_unique($seen)));
+        $id        = new DecisionId('00000000-0000-7000-8000-000000000003');
+        $reference = DecisionReference::of($id);
+        $found     = $reader->page(new DecisionFilter(tenant: null, from: new DateTimeImmutable('2026-12-17'), to: new DateTimeImmutable('2026-12-18'), reference: $reference), null, 10);
+        self::assertSame([$id->value], array_map(static fn (StoredDecision $row): string => $row->id, $found->rows));
+        self::assertSame($reference->value, $reader->find($id->value)?->reference);
+        self::assertSame(['UA_TOKEN:acme.bot'], $reader->find($id->value)->evidence);
+        self::assertNull($reader->find('00000000-0000-7000-8000-000000000099'));
+        self::assertCount(1, $reader->page(new DecisionFilter(zone: 'kb', verdictClass: 'spoofed_bot', operatorId: 'acme', action: 'log', wouldAction: 'log'), null, 10)->rows);
+        $sums = $reader->aggregates('2026-12-17', '2026-12-17');
+        self::assertCount(2, $sums);
+        self::assertSame(5, $sums[0]->hits + $sums[1]->hits);
+
+        $this->connection->executeStatement('UPDATE nowo_ai_guard_decision SET reference = NULL');
+        self::assertSame(5, $this->decisions->missingReferences());
+        $after = $this->decisions->backfillReferences(3);
+        self::assertSame('00000000-0000-7000-8000-000000000003', $after);
+        self::assertSame('00000000-0000-7000-8000-000000000005', $this->decisions->backfillReferences(3, $after));
+        self::assertNull($this->decisions->backfillReferences(3, '00000000-0000-7000-8000-000000000005'));
+        self::assertSame(0, $this->decisions->missingReferences());
     }
 
     #[Test]

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle;
 
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGuardZonePass;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\UiRequirementsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\FormProfile;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -24,8 +26,9 @@ use function is_string;
  * block) in `observe` mode first. No database query and no network call on the request path; decisions are written
  * after the response, minimised (keyed hash of the IP prefix, no raw address).
  *
- * 0.1 ships scope 1 (AI crawlers), the policy model, the catalog sync and the decision storage; the admin UI,
- * challenges and appeals (0.2), browser agents (0.3), API / MCP clients (0.4) and the text scorer (0.5) follow.
+ * 0.1 ships scope 1 (AI crawlers), the policy model, the catalog sync and the decision storage; 0.2 adds the read-only
+ * admin pages (`ui.enabled`), challenges and appeals follow, then browser agents (0.3), API / MCP clients (0.4) and the
+ * text scorer (0.5).
  *
  * @author Héctor Franco Aceituno
  * @copyright 2026 Nowo.tech
@@ -55,12 +58,13 @@ final class NowoAiGuardBundle extends AbstractBundle
     }
 
     /**
-     * Adds the `#[AiGuardZone]` pass.
+     * Adds the `#[AiGuardZone]` pass and the admin-page requirements.
      */
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
         $container->addCompilerPass(new AiGuardZonePass());
+        $container->addCompilerPass(new UiRequirementsPass());
     }
 
     /**
@@ -86,6 +90,7 @@ final class NowoAiGuardBundle extends AbstractBundle
             $paths[__DIR__ . '/Resources/views'] = self::TWIG_NAMESPACE;
             $builder->prependExtensionConfig('twig', ['paths' => $paths]);
         }
+        $this->prependFormProfile($builder);
         if (!$builder->hasExtension('doctrine')) {
             return;
         }
@@ -124,6 +129,28 @@ final class NowoAiGuardBundle extends AbstractBundle
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         ServiceDefinitions::register($builder, $config);
+    }
+
+    /**
+     * The FormKit profile of the admin forms (labels in the bundle domain), unless the host declares it.
+     */
+    private function prependFormProfile(ContainerBuilder $builder): void
+    {
+        if (!$builder->hasExtension('nowo_form_kit')) {
+            return;
+        }
+        foreach ($builder->getExtensionConfig('nowo_form_kit') as $config) {
+            if (is_array($config) && is_array($config['profiles'] ?? null) && array_key_exists(FormProfile::NAME, $config['profiles'])) {
+                return;
+            }
+        }
+        $builder->prependExtensionConfig('nowo_form_kit', ['profiles' => [FormProfile::NAME => [
+            'alias'              => FormProfile::NAME,
+            'translation_domain' => self::TRANSLATION_DOMAIN,
+            'auto_placeholder'   => false,
+            'auto_help'          => false,
+            'defaults'           => ['attr' => ['class' => 'nowo-ui-input'], 'row_attr' => []],
+        ]]]);
     }
 
     /**

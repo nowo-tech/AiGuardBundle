@@ -17,11 +17,12 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\AiGuardBundle\\Application\\'
-    # UI: the HTTP edge (listener, facts factory, blocked response), the console edge and the attributes.
+    # UI: the HTTP edge (listener, facts factory, blocked response), the console edge, the attributes and the admin
+    # pages (controller, filter form, guard and checkers, route loader, access event, view builder).
     - name: UI
       collectors:
         - type: classLike
-          value: '^Nowo\\AiGuardBundle\\Infrastructure\\Symfony\\(Http|Command|Attribute)\\'
+          value: '^Nowo\\AiGuardBundle\\Infrastructure\\Symfony\\(Http|Command|Attribute|Controller|Form|Security|Routing|Event|View)\\'
     # DependencyInjection: the composition root (bundle class, configuration tree, policy factory, pass).
     - name: DependencyInjection
       collectors:
@@ -84,6 +85,15 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Twig\\'
+    # House UI bundles of the admin pages (optional dependencies, ui.enabled).
+    - name: UiKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\UiKitBundle\\'
+    - name: FormKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\FormKitBundle\\'
   ruleset:
     Domain:
       - Psr
@@ -110,6 +120,8 @@ deptrac:
       - SymfonyContracts
       - Symfony
       - Twig
+      - UiKit
+      - FormKit
     Bridge:
       - Domain
       - Application
@@ -130,5 +142,7 @@ deptrac:
       - TransactionDoctrine
       - OutboundUrlGuard
       - Catalog
+      - UiKit
+      - FormKit
   # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
   skip_violations: {}
