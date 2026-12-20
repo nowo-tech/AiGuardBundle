@@ -17,6 +17,7 @@ final readonly class RdnsReport
      * @param int $lookups DNS queries sent
      * @param bool $exhausted whether the run stopped at `rdns.max_lookups` or `rdns.run_budget`
      * @param int $expired verified addresses dropped after `rdns.positive_ttl` or over `rdns.max_verified_per_entry`
+     * @param bool $locked whether the run was skipped because another run holds the lock
      */
     public function __construct(
         public int $checked = 0,
@@ -26,6 +27,7 @@ final readonly class RdnsReport
         public int $lookups = 0,
         public bool $exhausted = false,
         public int $expired = 0,
+        public bool $locked = false,
     ) {
     }
 }

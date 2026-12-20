@@ -25,7 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Built-in DNS client (`DnsResolver`, UDP with a TCP retry on truncation, the resolvers of `rdns.nameservers` or
   `/etc/resolv.conf`, answer id and question checked, name compression bounded) behind the new
   `ReverseDnsResolverInterface` port (`rdns.resolver` replaces it); port `RdnsCandidateStoreInterface`; event
-  `AiRdnsVerified`; `catalog:sync --no-rdns`.
+  `AiRdnsVerified`; `catalog:sync --no-rdns`. A verify run holds a file lock next to the ranges file, so two runs never
+  overlap (the second skips; `rdns:verify` exits 75); port `RdnsRunLockInterface`.
 - Range formats `sail_toml` (a strict TOML subset; only the prefix sets of an `exhaustive = true` service named like
   the entry's User-Agent tokens; a document without one, or without `[[services]]`, is refused) and `cidr_text` (one address or CIDR per line), opt-in with `catalog.formats`
   (default `[prefixes_json]`). Same caps (1 MiB, 50 000 networks) and plausibility gate as `prefixes_json`.

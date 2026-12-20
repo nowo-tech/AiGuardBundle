@@ -17,7 +17,8 @@ use function sprintf;
 
 /**
  * `nowo:ai-guard:rdns:verify` (0.2.1, `rdns.enabled`): checks the pending reverse-DNS candidates within the lookup and
- * time budgets (also run by `nowo:ai-guard:catalog:sync`). Prints counts only, never an address.
+ * time budgets (also run by `nowo:ai-guard:catalog:sync`). Prints counts only, never an address. Exits 75 when another
+ * run holds the lock (audit ZNW-L5).
  */
 #[AsCommand(name: 'nowo:ai-guard:rdns:verify', description: 'Verifies pending AI crawler claims by reverse and forward DNS.')]
 final class RdnsVerifyCommand extends Command
@@ -34,12 +35,13 @@ final class RdnsVerifyCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
         try {
-            self::print($io, $this->verifier->run());
+            $report = $this->verifier->run();
         } catch (Throwable $error) {
             return CommandExit::fail($io, $error);
         }
+        self::print($io, $report);
 
-        return CommandExit::OK;
+        return $report->locked ? CommandExit::CONFLICT : CommandExit::OK;
     }
 
     /**
@@ -47,6 +49,11 @@ final class RdnsVerifyCommand extends Command
      */
     public static function print(SymfonyStyle $io, RdnsReport $report): void
     {
+        if ($report->locked) {
+            $io->writeln('Reverse DNS: another run holds the lock; this run was skipped.');
+
+            return;
+        }
         $io->writeln(sprintf(
             'Reverse DNS: %d checked, %d verified, %d rejected, %d skipped, %d expired, %d lookups%s.',
             $report->checked,

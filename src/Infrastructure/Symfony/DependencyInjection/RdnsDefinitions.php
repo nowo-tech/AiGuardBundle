@@ -11,11 +11,13 @@ use Nowo\AiGuardBundle\Application\RequestClassifier;
 use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\RdnsRunLockInterface;
 use Nowo\AiGuardBundle\Domain\Port\ReverseDnsResolverInterface;
 use Nowo\AiGuardBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalRdnsCandidateStore;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\TableNames;
 use Nowo\AiGuardBundle\Infrastructure\Rdns\DnsResolver;
+use Nowo\AiGuardBundle\Infrastructure\Rdns\FileRunLock;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\CatalogSyncCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\RdnsVerifyCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
@@ -43,7 +45,7 @@ final class RdnsDefinitions
      */
     public static function register(ContainerBuilder $container, array $config, Reference $clock, Reference $events, Reference $logger): void
     {
-        /** @var array{rdns: RdnsConfig, privacy: array{ip_hash_secret: string}, decisions: array{store: string}} $config */
+        /** @var array{rdns: RdnsConfig, privacy: array{ip_hash_secret: string}, decisions: array{store: string}, catalog: array{snapshot_path: string}} $config */
         $rdns = $config['rdns'];
         if ($config['decisions']['store'] === 'dbal') {
             // The purge clears the tables whatever rdns.enabled says, so turning the check off leaves no raw address
@@ -62,6 +64,8 @@ final class RdnsDefinitions
         if (!$rdns['enabled']) {
             return;
         }
+        $container->setDefinition(FileRunLock::class, new Definition(FileRunLock::class, [$config['catalog']['snapshot_path'] . '.rdns.lock']));
+        $container->setAlias(RdnsRunLockInterface::class, FileRunLock::class);
         $container->setDefinition(DnsResolver::class, new Definition(DnsResolver::class, [array_values($rdns['nameservers']), $rdns['lookup_timeout']]));
         $container->setAlias(ReverseDnsResolverInterface::class, $rdns['resolver'] ?? DnsResolver::class);
         $container->setDefinition(RdnsVerifier::class, (new Definition(RdnsVerifier::class, [
@@ -78,7 +82,7 @@ final class RdnsDefinitions
             $rdns['max_lookups'],
             $rdns['run_budget'],
             $rdns['max_verified_per_entry'],
-        ]))->setArgument('$logger', $logger)->addTag('monolog.logger', ['channel' => 'ai_guard'])->setPublic(true));
+        ]))->setArgument('$logger', $logger)->setArgument('$lock', new Reference(RdnsRunLockInterface::class))->addTag('monolog.logger', ['channel' => 'ai_guard'])->setPublic(true));
         $container->setDefinition(RdnsCandidateCapture::class, new Definition(RdnsCandidateCapture::class, [
             new Reference(RdnsCandidateStoreInterface::class),
             $clock,

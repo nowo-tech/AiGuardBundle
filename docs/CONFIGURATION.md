@@ -291,6 +291,10 @@ claim from that address is `verified_bot` with `RDNS_VERIFIED:<entry>`. A failed
 remembered for `negative_ttl` seconds as a keyed hash of the entry and the address (`privacy.ip_hash_secret`). An address
 outside the verified set is never `spoofed_bot`: reverse DNS can be missing for legitimate traffic.
 
+A run holds a lock (`flock` on `<catalog.snapshot_path>.rdns.lock`), so a scheduled `rdns:verify` and a
+`catalog:sync` never overlap: the second one prints that it skipped (`rdns:verify` exits 75, the sync keeps its own
+exit code).
+
 Schedule `nowo:ai-guard:rdns:verify` every few minutes and `nowo:ai-guard:purge` daily; the purge deletes candidates
 older than `candidate_ttl` and expired negatives. `rdns.resolver` replaces the built-in DNS client (UDP, TCP on
 truncation, the resolvers of `nameservers` or `/etc/resolv.conf`).

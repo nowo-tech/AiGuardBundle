@@ -14,6 +14,7 @@ use Nowo\AiGuardBundle\Domain\Exception\RdnsException;
 use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\RdnsRunLockInterface;
 use Nowo\AiGuardBundle\Domain\Port\ReverseDnsResolverInterface;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsReport;
 use Psr\Clock\ClockInterface;
@@ -62,6 +63,7 @@ final readonly class RdnsVerifier
         private int $runBudget = 60,
         private int $maxVerifiedPerEntry = 1_000,
         private LoggerInterface $logger = new NullLogger(),
+        private ?RdnsRunLockInterface $lock = null,
     ) {
     }
 
@@ -69,6 +71,18 @@ final readonly class RdnsVerifier
      * Checks the oldest candidates within the budgets and stores the verified addresses.
      */
     public function run(): RdnsReport
+    {
+        if (!$this->lock instanceof RdnsRunLockInterface) {
+            return $this->verify();
+        }
+
+        return $this->lock->exclusive($this->verify(...)) ?? new RdnsReport(locked: true);
+    }
+
+    /**
+     * One run (under the lock when there is one).
+     */
+    private function verify(): RdnsReport
     {
         $start               = $this->clock->now();
         $entries             = $this->entries();

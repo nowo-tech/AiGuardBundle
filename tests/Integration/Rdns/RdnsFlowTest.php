@@ -17,8 +17,16 @@ use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 use function dirname;
+use function fclose;
+use function flock;
+use function fopen;
 use function implode;
+use function is_dir;
+use function mkdir;
 use function str_repeat;
+
+use const LOCK_EX;
+use const LOCK_NB;
 
 /**
  * 0.2.1 S5 through the kernel: a declared claim of an entry without a range feed leaves a candidate after the
@@ -74,6 +82,34 @@ final class RdnsFlowTest extends KernelTestCase
         $this->clock()->sleep(90_000);
         [, $purge] = $this->command('nowo:ai-guard:purge');
         self::assertStringContainsString('Deleted 1 reverse-DNS candidates and 2 expired reverse-DNS negatives.', $purge);
+    }
+
+    #[Test]
+    public function aSecondRunSkipsWhileTheFirstHoldsTheLock(): void
+    {
+        $this->boot(self::RDNS, ['fake_fetcher' => true]);
+        self::assertNotNull($this->kernel);
+        $this->request('/kb/page', 'FinderBot/2.1', '192.0.2.77');
+        $path = $this->kernel->ranges() . '.rdns.lock';
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o777, true);
+        }
+        $held = fopen($path, 'c');
+        self::assertNotFalse($held);
+        self::assertTrue(flock($held, LOCK_EX | LOCK_NB));
+        try {
+            [$code, $output] = $this->command('nowo:ai-guard:rdns:verify');
+            self::assertSame(75, $code);
+            self::assertStringContainsString('Reverse DNS: another run holds the lock; this run was skipped.', $output);
+            [, $sync] = $this->command('nowo:ai-guard:catalog:sync');
+            self::assertStringContainsString('another run holds the lock', $sync);
+            self::assertSame(1, $this->rows('ai_guard_rdns_candidate'));
+        } finally {
+            fclose($held);
+        }
+        [$code] = $this->command('nowo:ai-guard:rdns:verify');
+        self::assertSame(0, $code);
+        self::assertSame(0, $this->rows('ai_guard_rdns_candidate'));
     }
 
     #[Test]
