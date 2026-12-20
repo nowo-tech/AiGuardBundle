@@ -40,11 +40,29 @@ final readonly class AiGuardGuard
      */
     public function isGranted(AiGuardAction $action, ?TenantRef $tenant = null, ?string $recordId = null): bool
     {
-        $actor = $this->actors->current() ?? ($this->allowUnauthenticated ? new ActorRef(self::ANONYMOUS) : null);
+        $actor = $this->actor();
         $event = new AiGuardAccessCheckEvent($actor, $action, $tenant, $recordId, $actor instanceof ActorRef && $this->checker->can($actor, $action, $tenant));
         $this->dispatcher->dispatch($event, AiGuardEvents::ACCESS_CHECK);
 
         return $event->isGranted();
+    }
+
+    /**
+     * The current actor: the signed-in user, `anonymous` under `allow_unauthenticated`, else null. Read on every call.
+     */
+    public function actor(): ?ActorRef
+    {
+        return $this->actors->current() ?? ($this->allowUnauthenticated ? new ActorRef(self::ANONYMOUS) : null);
+    }
+
+    /**
+     * The actor of a change the guard has just granted (never null after a granted change).
+     *
+     * @throws AccessDeniedHttpException when nobody is signed in
+     */
+    public function changer(): ActorRef
+    {
+        return $this->actor() ?? throw new AccessDeniedHttpException('Access denied.');
     }
 
     /**

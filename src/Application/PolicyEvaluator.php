@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Application;
 
+use Nowo\AiGuardBundle\Domain\Allow\AllowSnapshot;
+use Nowo\AiGuardBundle\Domain\Allow\AllowSnapshotEntry;
 use Nowo\AiGuardBundle\Domain\Model\Action;
 use Nowo\AiGuardBundle\Domain\Model\Decision;
 use Nowo\AiGuardBundle\Domain\Model\DecisionId;
@@ -19,7 +21,8 @@ use Nowo\AiGuardBundle\Domain\Policy\Zone;
 use function in_array;
 
 /**
- * Turns a verdict into a decision (contract sections 4.4, 9, 10): allowlist, then the tenant's rules, then the zone's
+ * Turns a verdict into a decision (contract sections 4.4, 9, 10): the configured allowlist, then the database allow
+ * entries in force (0.2 S2, rule reference `allowlist:entry:<id>`), then the tenant's rules, then the zone's
  * rules (first match), else the zone default; then the safety rules; then the mode (`observe` and dry-run rules only
  * log what they would stop). Pure: no I/O.
  */
@@ -29,14 +32,17 @@ final readonly class PolicyEvaluator
      * The decision for one verdict in one zone.
      *
      * @param Mode $mode the zone's mode under the global ceiling
+     * @param AllowSnapshot|null $entries the database allow entries (null: none)
+     * @param string|null $prefixKey the stable-key HMAC of the client's /24 or /48 (null: no prefix entries)
+     * @param int $now Unix time (expiry of the database entries)
      */
-    public function evaluate(DecisionId $id, Zone $zone, Mode $mode, Verdict $verdict, RequestFacts $facts, Allowlist $allowlist, ?TenantPolicyOverride $override = null): Decision
+    public function evaluate(DecisionId $id, Zone $zone, Mode $mode, Verdict $verdict, RequestFacts $facts, Allowlist $allowlist, ?TenantPolicyOverride $override = null, ?AllowSnapshot $entries = null, ?string $prefixKey = null, int $now = 0): Decision
     {
         $spoofed = $verdict->class === VerdictClass::SpoofedBot;
         if ($override instanceof TenantPolicyOverride && $override->mode instanceof Mode && !$spoofed) {
             $mode = $mode->atMost($override->mode);
         }
-        [$would, $reason, $ruleRef, $dryRun] = $this->select($zone, $verdict, $facts, $allowlist, $spoofed ? null : $override);
+        [$would, $reason, $ruleRef, $dryRun] = $this->select($zone, $verdict, $facts, $allowlist, $spoofed ? null : $override, $entries, $prefixKey, $now);
 
         if ($verdict->class->isEvidenceOnly()) {
             if ($would === Action::Block && !$zone->allowEvidenceBlock) {
@@ -60,11 +66,15 @@ final readonly class PolicyEvaluator
      *
      * @return array{0: Action, 1: ReasonCode, 2: string, 3: bool}
      */
-    private function select(Zone $zone, Verdict $verdict, RequestFacts $facts, Allowlist $allowlist, ?TenantPolicyOverride $override): array
+    private function select(Zone $zone, Verdict $verdict, RequestFacts $facts, Allowlist $allowlist, ?TenantPolicyOverride $override, ?AllowSnapshot $entries, ?string $prefixKey, int $now): array
     {
         $allowed = $allowlist->match($verdict, $facts->clientIp);
         if ($allowed !== null) {
             return [Action::Allow, ReasonCode::Allowlisted, 'allowlist:' . $allowed, false];
+        }
+        $entry = $entries?->match($verdict, $facts->clientIp, $prefixKey, $zone->id->value, $facts->tenant?->value, $now);
+        if ($entry instanceof AllowSnapshotEntry) {
+            return [Action::Allow, ReasonCode::Allowlisted, 'allowlist:entry:' . $entry->id, false];
         }
         foreach ($override instanceof TenantPolicyOverride ? $override->rules : [] as $rule) {
             if (in_array($rule->action, $zone->tenantOverridable, true) && $rule->when->matches($verdict, $facts)) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Application;
 
+use Nowo\AiGuardBundle\Application\Policy\AllowPrefixKey;
 use Nowo\AiGuardBundle\Domain\Event\AiPolicyEnforced;
 use Nowo\AiGuardBundle\Domain\Event\AiTrafficClassified;
 use Nowo\AiGuardBundle\Domain\Model\Action;
@@ -23,6 +24,7 @@ use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
 use Nowo\AiGuardBundle\Domain\Policy\PolicySet;
 use Nowo\AiGuardBundle\Domain\Policy\Zone;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\AllowSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
@@ -35,8 +37,8 @@ use Throwable;
 
 /**
  * The request-path use case (contract sections 4, 9, 10, 14.7): settings → exempt / zone / mode → tenant → classify →
- * evaluate → events. No database, no network, no lock: the catalog comes from the in-memory snapshot, settings and
- * tenant overrides from their ports. An internal error allows the request (fail-open) unless the zone is
+ * evaluate → events. No database, no network, no lock: the catalog and the database allow entries come from their
+ * in-memory snapshots, settings and tenant overrides from their ports. An internal error allows the request (fail-open) unless the zone is
  * `fail_closed` and enforcing. Stateless: everything it learns is returned.
  */
 final readonly class GuardRequest
@@ -59,6 +61,8 @@ final readonly class GuardRequest
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
         private AiGuardSettings $fallback = new AiGuardSettings(),
+        private ?AllowSnapshotProviderInterface $allowEntries = null,
+        private ?AllowPrefixKey $prefixKeys = null,
     ) {
     }
 
@@ -90,7 +94,9 @@ final readonly class GuardRequest
             $facts    = $facts->withTenant($this->tenants->resolve($facts));
             $override = $facts->tenant instanceof TenantRef ? $this->tenantPolicies->forTenant($facts->tenant, $zone->id) : null;
             $verdict  = $this->classifier->classify($facts, $this->snapshots->current(), $zone->scoring);
-            $decision = $this->evaluator->evaluate($id, $zone, $mode, $verdict, $facts, $this->policy->allowlist, $override);
+            $entries  = $this->allowEntries?->current();
+            $prefix   = $entries?->hasPrefixes() === true ? $this->prefixKeys?->keyOf($facts->clientIp) : null;
+            $decision = $this->evaluator->evaluate($id, $zone, $mode, $verdict, $facts, $this->policy->allowlist, $override, $entries, $prefix, $this->clock->now()->getTimestamp());
         } catch (Throwable $exception) {
             $decision = $this->failed($id, $zone, $mode, $exception);
         }

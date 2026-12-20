@@ -14,9 +14,12 @@ use Nowo\AiGuardBundle\Tests\Fixtures\Host\KbController;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\PlainController;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\RecordingLogger;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\ThrowingConfigProvider;
+use Nowo\AiGuardBundle\Tests\Support\RecordingActionLog;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\OutboundUrlGuardBundle\NowoOutboundUrlGuardBundle;
+use Nowo\RuntimeSettingContract\Bridge\Symfony\NowoRuntimeSettingBundle;
+use Nowo\RuntimeSettingContract\InMemory\InMemoryRuntimeSettingStore;
 use Nowo\UiKitBundle\NowoUiKitBundle;
 use ReflectionClass;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -29,6 +32,7 @@ use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Symfony\Component\Security\Core\User\InMemoryUser;
@@ -42,7 +46,8 @@ use function sys_get_temp_dir;
 /**
  * Kernel of the integration tests: FrameworkBundle, DoctrineBundle (SQLite or `NOWO_TEST_DATABASE_URL`),
  * OutboundUrlGuard, the bundle, and on request TwigBundle (`twig`), an in-memory Messenger transport (`messenger`),
- * the multi-tenant host ports (`tenants`), a host detector (`detector`), the admin pages (`ui`: Twig, UiKit, FormKit,
+ * the multi-tenant host ports (`tenants`), a host detector (`detector`), database allow entries (`allowlist`), runtime
+ * settings over an in-memory store (`runtime`), an action log recorder (`auditkit`), the admin pages (`ui`: Twig, UiKit, FormKit,
  * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`).
  * Clock: MockClock at 2026-12-17 10:00 UTC.
  *
@@ -92,6 +97,9 @@ final class TestKernel extends Kernel
             }
             yield new NowoFormKitBundle();
         }
+        if ($this->feature('runtime')) {
+            yield new NowoRuntimeSettingBundle();
+        }
         yield new NowoAiGuardBundle();
     }
 
@@ -108,6 +116,14 @@ final class TestKernel extends Kernel
     public function getLogDir(): string
     {
         return sys_get_temp_dir() . '/nowo-ai-guard-kernel/' . $this->id() . '/log';
+    }
+
+    /**
+     * The allowlist snapshot file of this kernel.
+     */
+    public function allowlist(): string
+    {
+        return sys_get_temp_dir() . '/nowo-ai-guard-kernel/' . $this->id() . '/var/allowlist.json';
     }
 
     /**
@@ -137,6 +153,13 @@ final class TestKernel extends Kernel
         $container->register(PlainController::class, PlainController::class)->addTag('controller.service_arguments')->setPublic(true);
         $container->register(HostTenants::class, HostTenants::class);
         $container->register('test.throwing_config', ThrowingConfigProvider::class);
+        $container->setParameter('test.weak_secret', 'short');
+        if ($this->feature('runtime')) {
+            $container->register('test.runtime_store', InMemoryRuntimeSettingStore::class)->setArguments([new Reference('test.mock_clock')])->setPublic(true);
+        }
+        if ($this->feature('auditkit')) {
+            $container->register('Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface', RecordingActionLog::class)->setPublic(true);
+        }
         if ($this->feature('detector')) {
             $container->register(HeadlessDetector::class, HeadlessDetector::class)->setAutoconfigured(true);
         }
@@ -219,6 +242,13 @@ final class TestKernel extends Kernel
             'decisions' => ['transport' => $this->feature('messenger') ? 'messenger' : 'terminate'],
             'doctrine'  => $this->host === 'ddd' ? ['entity_manager' => 'guard', 'mapping' => 'xml'] : ['mapping' => 'attribute'],
         ];
+        if ($this->feature('allowlist')) {
+            $defaults['allowlist'] = ['database' => true, 'snapshot_path' => $this->allowlist(), 'prefix_key_secret' => 'test-prefix-key-secret-of-32-bytes-or-more'];
+        }
+        if ($this->feature('runtime')) {
+            $container->extension('nowo_runtime_setting', ['source' => 'test.runtime_store', 'writer' => 'test.runtime_store', 'version_ttl' => 0, 'fingerprint_key' => 'test-fingerprint-key-of-the-runtime-settings']);
+            $defaults['runtime'] = ['mode' => ['source' => 'db_then_env'], 'zone_modes' => ['source' => 'db_then_env'], 'sample_rate' => ['source' => 'db_then_env']];
+        }
         if ($this->feature('no_api_zone')) {
             unset($defaults['zones']['api']);
         }

@@ -4,20 +4,34 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Tests\Integration\DependencyInjection;
 
+use Nowo\AiGuardBundle\Application\Policy\AllowlistManager;
+use Nowo\AiGuardBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\AiGuardBundle\Bridge\Messenger\MessengerDecisionSink;
+use Nowo\AiGuardBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
+use Nowo\AiGuardBundle\Bridge\RuntimeSetting\RuntimeSettingSettingsWriter;
+use Nowo\AiGuardBundle\Domain\Port\AiGuardAuditSinkInterface;
+use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\AiGuardSettingsWriterInterface;
+use Nowo\AiGuardBundle\Domain\Port\AllowSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionSinkInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesFetcherInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantResolverInterface;
+use Nowo\AiGuardBundle\Infrastructure\Allowlist\CompiledAllowSnapshotProvider;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionStore;
 use Nowo\AiGuardBundle\Infrastructure\Http\GuardedRangesFetcher;
 use Nowo\AiGuardBundle\Infrastructure\Support\DisabledRangesFetcher;
 use Nowo\AiGuardBundle\Infrastructure\Support\NullDecisionSink;
 use Nowo\AiGuardBundle\Infrastructure\Support\NullDecisionStore;
+use Nowo\AiGuardBundle\Infrastructure\Support\PsrLogAuditSink;
+use Nowo\AiGuardBundle\Infrastructure\Support\ReadOnlySettingsWriter;
+use Nowo\AiGuardBundle\Infrastructure\Support\StaticConfigProvider;
 use Nowo\AiGuardBundle\Infrastructure\Support\StoreDecisionSink;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\HostTenants;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ThrowingConfigProvider;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 use Throwable;
 
@@ -27,6 +41,50 @@ use Throwable;
  */
 final class ContainerTest extends KernelTestCase
 {
+    #[Test]
+    public function runtimeSettingsAreWiredByWhatTheHostRegistered(): void
+    {
+        $this->boot();
+        self::assertInstanceOf(StaticConfigProvider::class, $this->container()->get(AiGuardConfigProviderInterface::class));
+        self::assertInstanceOf(ReadOnlySettingsWriter::class, $this->container()->get(AiGuardSettingsWriterInterface::class));
+        self::assertInstanceOf(PsrLogAuditSink::class, $this->container()->get(AiGuardAuditSinkInterface::class));
+        self::assertFalse($this->container()->has(AllowlistManager::class));
+        $this->boot([], ['runtime' => true, 'auditkit' => true]);
+        self::assertInstanceOf(RuntimeSettingConfigProvider::class, $this->container()->get(AiGuardConfigProviderInterface::class));
+        self::assertInstanceOf(RuntimeSettingSettingsWriter::class, $this->container()->get(AiGuardSettingsWriterInterface::class));
+        self::assertInstanceOf(AuditKitAuditSink::class, $this->container()->get(AiGuardAuditSinkInterface::class));
+        $this->boot(['config_provider' => 'test.throwing_config', 'audit' => ['sink' => PsrLogAuditSink::class]], ['runtime' => true, 'auditkit' => true]);
+        self::assertInstanceOf(ThrowingConfigProvider::class, $this->container()->get(AiGuardConfigProviderInterface::class));
+        self::assertInstanceOf(PsrLogAuditSink::class, $this->container()->get(AiGuardAuditSinkInterface::class));
+        $this->boot(['runtime' => ['mode' => ['source' => 'env'], 'zone_modes' => ['source' => 'env'], 'sample_rate' => ['source' => 'env']]], ['runtime' => true]);
+        self::assertInstanceOf(StaticConfigProvider::class, $this->container()->get(AiGuardConfigProviderInterface::class));
+    }
+
+    #[Test]
+    public function aDatabaseSourceNeedsTheResolverAndAStrongPrefixSecret(): void
+    {
+        try {
+            $this->boot(['runtime' => ['mode' => ['source' => 'db']]], [], 'standard', false);
+            self::fail('missing resolver expected');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('runtime-setting resolver is missing', $exception->getMessage());
+        }
+        try {
+            $this->boot(['allowlist' => ['database' => true, 'prefix_key_secret' => 'short']], [], 'standard', false);
+            self::fail('weak secret expected');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('prefix_key_secret', $exception->getMessage());
+        }
+        try {
+            $this->boot(['allowlist' => ['database' => true], 'decisions' => ['store' => 'none']], [], 'standard', false);
+            self::fail('store none expected');
+        } catch (InvalidConfigurationException $exception) {
+            self::assertStringContainsString('decisions.store: dbal', $exception->getMessage());
+        }
+        $this->boot([], ['allowlist' => true]);
+        self::assertInstanceOf(CompiledAllowSnapshotProvider::class, $this->container()->get(AllowSnapshotProviderInterface::class));
+    }
+
     #[Test]
     public function defaultsWireTheDbalStoreAndTheGuardedFetcher(): void
     {

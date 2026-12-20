@@ -1,0 +1,9 @@
+{#- AI Guard change form page (UiKit form scaffold): new allow entry, revoke, zone mode, setting. The full page is the
+    no-JavaScript path and the deep link of the deferred dialog. Variables: page (View\FormPage), preview (zone mode:
+    {hits, would}; else null), danger (bool, the revoke form). -#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+
+{% block nowo_ui_form_body %}
+    {% if preview is not null %}{{ include('@NowoAiGuardBundle/admin/_preview.html.twig', {preview: preview, bundle: page.bundle}, false) }}{% endif %}
+    {{ parent() }}
+{% endblock %}

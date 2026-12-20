@@ -1,0 +1,6 @@
+{# AI Guard runtime settings (UiKit list scaffold) with the deferred edit dialog. Variables: page (View\ListPage), dialog (id). #}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+
+{% block nowo_ui_list_after %}
+    {{ include(nowo_ui_partial('remote_form_dialog', page.bundle), {id: dialog, title: 'ai_guard.admin.settings.edit'|trans({}, 'NowoAiGuardBundle'), size: 'md', bundle: page.bundle, attr: {'data-testid': 'ai-guard-policy-dialog'}}) }}
+{% endblock %}

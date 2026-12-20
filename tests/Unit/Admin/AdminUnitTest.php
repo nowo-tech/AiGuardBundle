@@ -36,6 +36,7 @@ use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 
 use function base64_encode;
+use function in_array;
 use function rtrim;
 use function str_repeat;
 use function strtr;
@@ -79,7 +80,8 @@ final class AdminUnitTest extends TestCase
         self::assertTrue($actor->holdsAny(['ROLE_ADMIN']));
         self::assertFalse($actor->holdsAny([]));
         foreach (AiGuardAction::cases() as $action) {
-            self::assertSame(AiGuardAction::ACCESS, $action->level());
+            $change = in_array($action, [AiGuardAction::CreateAllowEntry, AiGuardAction::RevokeAllowEntry, AiGuardAction::ChangeZoneMode, AiGuardAction::ChangeSetting], true);
+            self::assertSame($change ? AiGuardAction::MANAGE : AiGuardAction::ACCESS, $action->level(), $action->value);
         }
         $checker = new ConfigurableAiGuardAccessChecker(['ROLE_ADMIN'], []);
         self::assertTrue($checker->can($actor, AiGuardAction::ViewDecision, new TenantRef('org-1')));
@@ -143,7 +145,8 @@ final class AdminUnitTest extends TestCase
         self::assertTrue($loader->supports('.', AiGuardRouteLoader::TYPE));
         self::assertFalse($loader->supports('.', 'yaml'));
         self::assertCount(0, $loader->load('.'));
-        self::assertCount(4, (new AiGuardRouteLoader('/x'))->load('.'));
+        self::assertCount(9, (new AiGuardRouteLoader('/x'))->load('.'));
+        self::assertCount(12, (new AiGuardRouteLoader('/x', null, true))->load('.'));
     }
 
     #[Test]

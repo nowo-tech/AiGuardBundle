@@ -27,6 +27,14 @@ Aggregates hold no hash, only counts per day, zone, tenant, class, operator, pur
 The admin pages (0.2) show these rows to `security.access_roles` holders, with the prefix hash cut to 8 hex characters,
 without the User-Agent hash, and the excerpt only for bot classes.
 
+Allow entries (0.2, `allowlist.database`) hold the kind, the value (an operator id or a network; for a prefix entry
+only the HMAC of its /24 or /48 under `allowlist.prefix_key_secret`), the zone, the tenant, the reason, the expiry and
+the actor of the creation and the revoke (the signed-in user's identifier or `cli:<user>`). The pages show 8 hex
+characters of a prefix hash. Do not put personal data in the reason.
+
+The audit trail of policy changes holds the actor, the action, the subject id and the before / after codes; no
+address.
+
 ## What is never stored
 
 The client address, the full path or query string, cookies, authorization headers, request bodies and the user
@@ -46,13 +54,15 @@ against a hash. Keep `ip_hash_secret` in the environment; rotating it starts new
 | Decision rows | 30 days | `retention.decisions_days` (1..365) |
 | Daily aggregates | 400 days | `retention.aggregates_days` (1..3650) |
 | Sync history | newest 50 per source | `retention.catalog_states_per_source` |
+| Expired and revoked allow entries | 90 days after expiry or revoke | `retention.allow_entries_days` (1..365) |
 
 `nowo:ai-guard:purge` deletes in chunks; schedule it daily.
 
 ## Events and logs
 
 Events carry ids, codes and the tenant-free decision summary; no address, hash or User-Agent. Log messages are static
-with codes in the context.
+with codes in the context. `AiPolicyChanged` and the audit sink carry the actor identifier: the audit trail keeps it
+as long as your audit retention does.
 
 ## Data subject requests
 

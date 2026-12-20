@@ -29,8 +29,28 @@ Each decision is one write unit on the bundle's connection (`transaction-doctrin
 When the row already existed (a redelivery), the aggregate is not incremented again. A deadlock, lock-wait timeout or
 serialization failure replays the unit (`write_unit.max_attempts`, default 3); after the last attempt the write gives
 up with `ConcurrencyConflict` (CONFLICT_001). On the HTTP path that only logs an error: the response is already sent
-and the request is never affected. There is no HTTP write endpoint in 0.1, so CONFLICT_001 is never returned as a
-409.
+and the request is never affected. The admin change routes (0.2) answer a stale revoke or value as a form error, not
+as a 409.
+
+## Allow entries
+
+- Create: one write unit inserts the entry with `active_key` = SHA-256 of kind, value, zone and tenant; the unique
+  index refuses a second entry in force, also from a concurrent writer on another node (`duplicate`). An expired
+  entry gives its key up in the same unit; revoke clears it.
+- Revoke: `UPDATE … SET revoked_at, version = version + 1 WHERE id = ? AND version = ? AND revoked_at IS NULL`; zero
+  rows means the entry changed meanwhile (`stale`, the page shows it again).
+- Snapshot: the compile takes an exclusive `flock` on a sidecar lock file, reads the entries in force, and writes
+  the file to a temporary name and renames it; an unchanged list is not rewritten. Concurrent compiles on a node run
+  one after the other and the file is always complete. Workers compare the file stamp (inode, mtime, size) every
+  `catalog.refresh_seconds` and replace their snapshot as a whole.
+
+`tests/Integration/Database/DbalStoresTest.php` runs four processes creating the same entry and compiling at once:
+exactly one entry is in force and every read of the file during the run is a complete snapshot.
+
+## Zone modes and settings
+
+The form carries the value it showed; the save compares it with the current one (fingerprinted) and refuses a change
+made meanwhile. The write goes through the runtime settings contract's updater.
 
 ## Messenger redelivery
 

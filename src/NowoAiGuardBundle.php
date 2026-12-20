@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle;
 
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGuardZonePass;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\UiRequirementsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
@@ -65,6 +67,8 @@ final class NowoAiGuardBundle extends AbstractBundle
         parent::build($container);
         $container->addCompilerPass(new AiGuardZonePass());
         $container->addCompilerPass(new UiRequirementsPass());
+        $container->addCompilerPass(new RuntimeSettingsPass());
+        $container->addCompilerPass(new AuditSinkPass());
     }
 
     /**

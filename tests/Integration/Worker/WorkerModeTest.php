@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Tests\Integration\Worker;
 
+use Nowo\AiGuardBundle\Application\Policy\AllowlistManager;
+use Nowo\AiGuardBundle\Domain\Allow\AllowEntryKind;
+use Nowo\AiGuardBundle\Domain\Allow\AllowSnapshotEntry;
 use Nowo\AiGuardBundle\Domain\Catalog\IpRangeSet;
 use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
 use Nowo\AiGuardBundle\Domain\Catalog\SourceRanges;
+use Nowo\AiGuardBundle\Domain\Model\ActorRef;
+use Nowo\AiGuardBundle\Infrastructure\Allowlist\AllowSnapshotFile;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
@@ -20,7 +25,9 @@ use function sprintf;
 /**
  * REQ-RUNTIME-002 / contract section 15.1 (FrankenPHP worker, kernel reset off): one booted kernel serves 5,000
  * requests of two tenants with different overrides and of no tenant, the vendor ranges are swapped mid-run, every
- * answer matches its own request, nothing is left on a request after `kernel.terminate`, and memory stays flat.
+ * answer matches its own request, nothing is left on a request after `kernel.terminate`, and memory stays flat. 0.2
+ * S2: database allow entries created, revoked and compiled by another node reach the same booted kernel after the
+ * refresh time, with no stale snapshot kept across requests.
  */
 final class WorkerModeTest extends KernelTestCase
 {
@@ -77,6 +84,63 @@ final class WorkerModeTest extends KernelTestCase
         self::assertSame(0, $this->rows('ai_guard_decision', "tenant_ref = 'open' AND verdict_class = 'verified_bot' AND action <> 'allow'"));
         self::assertSame($statuses['quiet'], $this->rows('ai_guard_decision', "tenant_ref = 'quiet' AND action = 'log' AND would_action = 'block'"));
         self::assertSame(self::ITERATIONS, $statuses['blocked'] + $statuses['passed']);
+    }
+
+    #[Test]
+    public function allowEntriesReachEveryWorkerWithoutStaleState(): void
+    {
+        $this->boot([], ['allowlist' => true, 'no_debug' => true]);
+        $this->storeRanges($this->ranges('192.0.2.0/24'));
+        $kernel = $this->kernel;
+        self::assertNotNull($kernel);
+        $manager  = $this->service(AllowlistManager::class, AllowlistManager::class);
+        $file     = new AllowSnapshotFile($kernel->allowlist());
+        $expected = 403;
+        $entry    = null;
+        $baseline = 0;
+        $blocked  = 0;
+        for ($i = 0; $i < 1200; ++$i) {
+            if ($i === 100) {
+                gc_collect_cycles();
+                $baseline = memory_get_usage();
+            }
+            if ($i === 300) {
+                // an admin on this node: compiled at once, read by the worker after the refresh time
+                $entry = $manager->create(AllowEntryKind::Cidr, '192.0.2.0/24', 'kb', null, 'Partner', 5, new ActorRef('admin'));
+                $this->clock()->sleep(6);
+                $expected = 200;
+            }
+            if ($i === 600) {
+                self::assertNotNull($entry);
+                $manager->revoke($entry->id, $entry->version, new ActorRef('admin'));
+                $this->clock()->sleep(6);
+                $expected = 403;
+            }
+            if ($i === 900) {
+                // another node compiled a new file (scheduled compile): this worker swaps to it
+                $file->save([new AllowSnapshotEntry('other-node', AllowEntryKind::Operator, 'openai', null, null, $this->clock()->now()->getTimestamp() + 3600)]);
+                $this->clock()->sleep(6);
+                $expected = 200;
+            }
+            $ip       = $i % 2 === 0 ? '192.0.2.5' : '192.0.2.77';
+            $request  = Request::create('http://www.example.com/kb/page', 'GET', [], [], [], ['REMOTE_ADDR' => $ip, 'HTTP_USER_AGENT' => self::GPTBOT]);
+            $response = $kernel->handle($request);
+            self::assertSame($expected, $response->getStatusCode(), sprintf('iteration %d', $i));
+            $kernel->terminate($request, $response);
+            $blocked += $expected === 403 ? 1 : 0;
+            // a spoofed claim never passes, whatever the entries
+            if ($i % 50 === 0) {
+                $spoofed = Request::create('http://www.example.com/kb/page', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => self::GPTBOT]);
+                $answer  = $kernel->handle($spoofed);
+                self::assertSame(403, $answer->getStatusCode());
+                $kernel->terminate($spoofed, $answer);
+                ++$blocked;
+            }
+        }
+        gc_collect_cycles();
+        $growth = memory_get_usage() - $baseline;
+        self::assertLessThan(2 * 1024 * 1024, $growth, sprintf('memory grew by %d bytes', $growth));
+        self::assertSame($blocked, $this->rows('ai_guard_decision', "action = 'block'"));
     }
 
     /**

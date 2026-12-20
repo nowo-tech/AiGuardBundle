@@ -105,7 +105,9 @@ case-variant values never collapse into one aggregate.
 ## Secrets and cryptography
 
 `privacy.ip_hash_secret` (env-only, default `kernel.secret`) keys HMAC-SHA256 with a monthly derived key. SHA-256 for
-the User-Agent hash. No other secret is handled.
+the User-Agent hash. `allowlist.prefix_key_secret` (env-only, default `kernel.secret`, at least 32 bytes: a shorter
+literal fails the build, a shorter environment value refuses prefix entries) keys the HMAC-SHA256 of allowed prefixes,
+so the database and the snapshot file never hold an address. No other secret is handled.
 
 ## Logging
 
@@ -121,6 +123,12 @@ decision's tenant. The pages never show a client address (none is stored), a ful
 User-Agent excerpt only for bot classes. The console commands are for operators with shell access. `classify` neither
 stores nor dispatches.
 
+The change routes (new and revoked allow entries, zone mode, settings) need `security.manage_roles` on top of the page
+access, are checked again with the tenant of the entry (and the tenant typed in the form), and accept POST only with a
+CSRF token. A revoke or change shown at an older version or value is refused. Every saved change is written to the
+audit sink with its actor. Allow entries never allow a spoofed claim, cannot be wider than /8 or /16, and always
+expire.
+
 ## Limits, DoS and timeouts
 
 Request path: in-memory work only, bounded by the catalog size; the settings, tenant and detector ports must answer
@@ -129,9 +137,10 @@ chunks.
 
 ## CSRF and admin UI
 
-The 0.2 pages only read; the filter form is a GET form without CSRF (it changes nothing), the cursor of the list is
-validated by shape and only orders rows (a tampered one is the first page). The build requires CSRF protection for the
-change forms of the next 0.2 slices.
+The filter forms are GET forms without CSRF (they change nothing); the cursors are validated by shape and only order
+rows (a tampered one is the first page). Every change form is a POST form with its own CSRF token id; an invalid
+token answers 422 and changes nothing. The build requires CSRF protection when `ui.enabled` is on. The dialogs load
+the same server-rendered forms; no change is possible through a GET.
 
 ## Dependency and updates
 
@@ -144,6 +153,10 @@ the sync never downloads catalog data, only the range feeds the installed catalo
 - A vendor that publishes wrong ranges verifies wrong addresses; the gate limits only implausible changes.
 - Until the first sync (or after `max_age_days`) spoofs are only `declared_bot`.
 - The ranges file is per node; a node whose sync fails serves older ranges until they go stale.
+- Allow entries reach the other nodes at their next compile (every minute when scheduled); a revoked entry keeps
+  working there until then.
+- A zone mode or setting change compares the value the form showed with the current one, then writes: two admins
+  saving within the same instant can both pass the check (the last write wins, both are audited).
 
 ## Release security checklist (12.4.1)
 

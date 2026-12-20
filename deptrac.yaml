@@ -94,6 +94,16 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\FormKitBundle\\'
+    # Runtime settings contract (0.2 S2: the settings writer and the runtime config provider) and the audit bundle
+    # (optional action-log bridge).
+    - name: RuntimeSettingContract
+      collectors:
+        - type: classLike
+          value: '^Nowo\\RuntimeSettingContract\\'
+    - name: AuditKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AuditKitBundle\\'
   ruleset:
     Domain:
       - Psr
@@ -127,6 +137,8 @@ deptrac:
       - Application
       - Psr
       - Symfony
+      - RuntimeSettingContract
+      - AuditKit
     DependencyInjection:
       - Domain
       - Application
@@ -144,5 +156,6 @@ deptrac:
       - Catalog
       - UiKit
       - FormKit
+      - RuntimeSettingContract
   # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
   skip_violations: {}

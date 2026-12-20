@@ -1,0 +1,6 @@
+{# AI Guard zone (UiKit show scaffold) with the deferred mode dialog. Variables: page (View\ShowPage), dialog (id). #}
+{% extends '@NowoUiKit/page/show.html.twig' %}
+
+{% block nowo_ui_show_after %}
+    {{ include(nowo_ui_partial('remote_form_dialog', page.bundle), {id: dialog, title: 'ai_guard.admin.zones.change'|trans({}, 'NowoAiGuardBundle'), size: 'md', bundle: page.bundle, attr: {'data-testid': 'ai-guard-policy-dialog'}}) }}
+{% endblock %}

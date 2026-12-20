@@ -55,8 +55,9 @@ final readonly class AdminPages
 
     /**
      * @param string|null $layout `ui.layout` (null: UiKit's admin layout)
+     * @param bool $allowlist whether the allowlist page exists (`allowlist.database`)
      */
-    public function __construct(private UrlGeneratorInterface $urls, private ?string $layout = null)
+    public function __construct(private UrlGeneratorInterface $urls, private ?string $layout = null, private bool $allowlist = false)
     {
     }
 
@@ -279,7 +280,10 @@ final readonly class AdminPages
     public function tabs(string $current): AreaNav
     {
         $items = [];
-        foreach ([AiGuardRouteLoader::OVERVIEW => 'overview', AiGuardRouteLoader::DECISIONS => 'decisions', AiGuardRouteLoader::CATALOG => 'catalog'] as $route => $key) {
+        $tabs  = [AiGuardRouteLoader::OVERVIEW => 'overview', AiGuardRouteLoader::DECISIONS => 'decisions', AiGuardRouteLoader::ZONES => 'zones']
+            + ($this->allowlist ? [AiGuardRouteLoader::ALLOWLIST => 'allowlist'] : [])
+            + [AiGuardRouteLoader::SETTINGS => 'settings', AiGuardRouteLoader::CATALOG => 'catalog'];
+        foreach ($tabs as $route => $key) {
             $items[] = new AreaNavItem(self::label('ai_guard.admin.nav.' . $key), $this->urls->generate($route), $route === $current);
         }
 

@@ -6,7 +6,8 @@ namespace Nowo\AiGuardBundle\Domain\Model;
 
 /**
  * What an admin may do in the AI Guard pages (house access pattern, contract section 5.3). Every action needs
- * `security.access_roles` (view) or `security.manage_roles` (change); 0.2 S1 ships the read-only pages.
+ * `security.access_roles` (view) or `security.manage_roles` (change); 0.2 S1 ships the read-only pages, S2 the policy
+ * changes (allow entries, zone modes, runtime settings).
  */
 enum AiGuardAction: string
 {
@@ -22,6 +23,27 @@ enum AiGuardAction: string
     /** The catalog status. */
     case ViewCatalog = 'catalog.view';
 
+    /** The zones and their modes. */
+    case ViewZones = 'zones.view';
+
+    /** The allow entry list. */
+    case ViewAllowlist = 'allowlist.view';
+
+    /** The runtime settings. */
+    case ViewSettings = 'settings.view';
+
+    /** Create an allow entry (per-record check with the entry's tenant). */
+    case CreateAllowEntry = 'allow_entry.create';
+
+    /** Revoke an allow entry (per-record check with the entry's tenant). */
+    case RevokeAllowEntry = 'allow_entry.revoke';
+
+    /** Switch the mode of a zone. */
+    case ChangeZoneMode = 'zone_mode.change';
+
+    /** Change a runtime setting. */
+    case ChangeSetting = 'setting.change';
+
     /** Access level of view actions (`security.access_roles`). */
     public const ACCESS = 'access';
 
@@ -36,7 +58,8 @@ enum AiGuardAction: string
     public function level(): string
     {
         return match ($this) {
-            self::ViewOverview, self::ViewDecisions, self::ViewDecision, self::ViewCatalog => self::ACCESS,
+            self::ViewOverview, self::ViewDecisions, self::ViewDecision, self::ViewCatalog, self::ViewZones, self::ViewAllowlist, self::ViewSettings => self::ACCESS,
+            self::CreateAllowEntry, self::RevokeAllowEntry, self::ChangeZoneMode, self::ChangeSetting                                                => self::MANAGE,
         };
     }
 }

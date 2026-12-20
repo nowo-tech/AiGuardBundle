@@ -36,7 +36,7 @@ final class PurgeCommand extends Command
         } catch (Throwable $error) {
             return CommandExit::fail($io, $error);
         }
-        $io->writeln(sprintf('Deleted %d decisions, %d aggregate rows, %d catalog states.', $counts['decisions'], $counts['aggregates'], $counts['catalog_states']));
+        $io->writeln(sprintf('Deleted %d decisions, %d aggregate rows, %d catalog states, %d allow entries.', $counts['decisions'], $counts['aggregates'], $counts['catalog_states'], $counts['allow_entries']));
 
         return CommandExit::OK;
     }

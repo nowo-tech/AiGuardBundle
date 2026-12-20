@@ -60,13 +60,22 @@ last attempt). `DbalCatalogStateStore` keeps the sync history. The Doctrine enti
 (read-only, XML or attribute mapping, prefix and collations applied by `SchemaMetadataListener`); the bundle never
 uses the entity manager's unit of work, so it never flushes, clears or resets a host manager.
 
+0.2 adds `DbalAllowEntriesStore` (allow entries, versioned revoke, `active_key` unique index) and the per-node
+snapshot: `AllowSnapshotWriter` compiles the entries in force into `AllowSnapshotFile` (atomic rename under a lock),
+`CompiledAllowSnapshotProvider` serves it to the request path. Policy changes go through `AllowlistManager` and
+`SettingsManager` (Application\Policy), which check, write, compile and hand the change to `PolicyAuditor` (event and
+audit sink). Runtime settings are read and written through `nowo-tech/runtime-setting-contract`
+(`Bridge\RuntimeSetting`); the audit bundle's action log is reached through `Bridge\AuditKit`.
+
 ## Extension points
 
 Ports (`Domain\Port`): `AiGuardConfigProviderInterface`, `TenantResolverInterface`, `TenantPolicyProviderInterface`,
 `DetectorInterface`, `DecisionSinkInterface`, `DecisionStoreInterface`, `CatalogStateStoreInterface`,
 `RangesStoreInterface`, `RangesFetcherInterface`, `CatalogDataInterface`, `CatalogSnapshotProviderInterface`,
 `IdGeneratorInterface`, `WriteRunnerInterface`, and for the admin pages `DecisionReaderInterface`,
-`DecisionReferenceBackfillInterface`, `AiGuardAccessCheckerInterface`, `ActorResolverInterface`. Events in
+`DecisionReferenceBackfillInterface`, `AiGuardAccessCheckerInterface`, `ActorResolverInterface`,
+`AllowEntriesStoreInterface`, `AllowSnapshotProviderInterface`, `AllowSnapshotWriterInterface`,
+`AiGuardSettingsWriterInterface`, `AiGuardAuditSinkInterface`. Events in
 `Domain\Event`; the access event `nowo_ai_guard.access_check` in `Infrastructure\Symfony\Event`.
 
 ## Planned slots

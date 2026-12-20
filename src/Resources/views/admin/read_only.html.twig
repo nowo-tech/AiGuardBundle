@@ -1,0 +1,6 @@
+{# AI Guard read-only change route (no settings writer, Q-AG2-10; UiKit show scaffold). Variable: page (View\ShowPage). #}
+{% extends '@NowoUiKit/page/show.html.twig' %}
+
+{% block nowo_ui_show_sections %}
+    {{ include('@NowoAiGuardBundle/admin/_read_only_hint.html.twig', {bundle: page.bundle}, false) }}
+{% endblock %}

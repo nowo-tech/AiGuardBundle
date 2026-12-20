@@ -5,6 +5,8 @@
 - [To 0.2.0](#to-020)
   - [Decision reference column](#decision-reference-column)
   - [Admin pages](#admin-pages)
+  - [Database allow entries](#database-allow-entries)
+  - [Runtime settings and audit trail](#runtime-settings-and-audit-trail)
   - [Breaking changes in 0.2.0](#breaking-changes-in-020)
 - [To 0.1.0](#to-010)
   - [First release](#first-release)
@@ -56,10 +58,76 @@ nowo_ai_guard:
     type: nowo_ai_guard
 ```
 
+### Database allow entries
+
+Off by default. With `allowlist.database: true` (and `decisions.store: dbal`) the bundle maps the table
+`nowo_ai_guard_allow_entry`. Generate your migration from the mapping (`doctrine:migrations:diff`); on MySQL it
+amounts to (binary collations on the exact-match columns, as for the other tables):
+
+```sql
+CREATE TABLE nowo_ai_guard_allow_entry (
+    id VARCHAR(36) NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    value VARCHAR(64) NOT NULL,
+    zone VARCHAR(64) DEFAULT NULL,
+    tenant_ref VARCHAR(128) DEFAULT NULL,
+    reason VARCHAR(255) NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    appeal_id VARCHAR(36) DEFAULT NULL,
+    created_by VARCHAR(128) NOT NULL,
+    created_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    revoked_at DATETIME DEFAULT NULL,
+    revoked_by VARCHAR(128) DEFAULT NULL,
+    version INT NOT NULL,
+    active_key CHAR(64) DEFAULT NULL,
+    UNIQUE INDEX nowo_ai_guard_allow_entry_active_uniq (active_key),
+    INDEX nowo_ai_guard_allow_entry_expires_idx (expires_at),
+    INDEX nowo_ai_guard_allow_entry_tenant_idx (tenant_ref),
+    INDEX nowo_ai_guard_allow_entry_created_idx (created_at, id),
+    PRIMARY KEY (id)
+);
+```
+
+Then schedule the compile every minute on every node (each node keeps its own snapshot file, default
+`var/ai_guard/allowlist.json`; changes made on a node are compiled there at once):
+
+```bash
+* * * * * php bin/console nowo:ai-guard:allowlist:compile
+```
+
+`allowlist.prefix_key_secret` keys the prefix entries (default `%kernel.secret%`, at least 32 bytes). Set it from the
+environment and never change it: a new secret makes existing prefix entries match nothing.
+
+### Runtime settings and audit trail
+
+`nowo-tech/runtime-setting-contract` is now required. Nothing changes until a setting reads the database:
+
+```yaml
+nowo_ai_guard:
+    runtime:
+        mode: { source: db_then_env }
+        zone_modes: { source: db_then_env }
+```
+
+A database source needs the contract's Symfony bundle
+(`Nowo\RuntimeSettingContract\Bridge\Symfony\NowoRuntimeSettingBundle`) with a `source` and, to change values from
+the pages, a `writer` service. Without a writer the settings and zone mode pages are read-only. Policy changes are written to
+the `ai_guard` log channel at `notice` (`audit.log_level`); with the audit bundle's action log recorder registered
+they go there instead (`audit.auditkit: true` by default).
+
 ### Breaking changes in 0.2.0
 
-None. The new ports (`DecisionReaderInterface`, `DecisionReferenceBackfillInterface`, `AiGuardAccessCheckerInterface`,
-`ActorResolverInterface`) are additive; `DecisionStoreInterface` is unchanged.
+None for configuration and the request path. The new ports (`DecisionReaderInterface`,
+`DecisionReferenceBackfillInterface`, `AiGuardAccessCheckerInterface`, `ActorResolverInterface`,
+`AllowEntriesStoreInterface`, `AllowSnapshotProviderInterface`, `AllowSnapshotWriterInterface`,
+`AiGuardSettingsWriterInterface`, `AiGuardAuditSinkInterface`) are additive; `DecisionStoreInterface` is unchanged.
+To note:
+
+- `AiGuardAction` gains `zones.view`, `allowlist.view`, `settings.view` (access) and `allow_entry.create`,
+  `allow_entry.revoke`, `zone_mode.change`, `setting.change` (manage): a host access checker with an exhaustive
+  `match` must handle them.
+- `nowo:ai-guard:purge` also reports the deleted allow entries; `Purger::purge()` returns an `allow_entries` count.
 
 ## To 0.1.0
 

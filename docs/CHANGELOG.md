@@ -27,6 +27,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ports `DecisionReaderInterface` (admin reads, never on the request path) and `DecisionReferenceBackfillInterface`.
 - `ui.enabled` fails the build without UiKit, FormKit, TwigBundle, SecurityBundle (unless
   `security.allow_unauthenticated`), forms, the translator or CSRF protection.
+- Database allow entries (`allowlist.database: false` by default; needs `decisions.store: dbal`): prefix (an
+  address, stored only as an HMAC of its /24 or /48 under `allowlist.prefix_key_secret`, at least 32 bytes, default
+  `kernel.secret`), operator (a catalog operator, verified claims only) and network (CIDR no wider than /8 or /16)
+  entries, each with a zone, a tenant, a reason, an expiry of 1 to `allowlist.max_days` (default 90) days, versioned
+  revoke and one active entry per kind, value, zone and tenant (`active_key` unique index). Spoofed claims are never
+  allowed. New table `ai_guard_allow_entry`.
+- Per-node allowlist snapshot (`allowlist.snapshot_path`): compiled atomically (temporary file and rename, a lock
+  file serialises concurrent compiles, an unchanged list is not rewritten) after every change on the node and by
+  `nowo:ai-guard:allowlist:compile`, to schedule every minute on every node. The request path reads only the file,
+  checks its stamp every `catalog.refresh_seconds` and keeps the last good snapshot when the file is broken (worker
+  mode safe, no database query).
+- Allowlist, zones and runtime settings pages: create and revoke entries, switch a zone's mode with a 7-day "would"
+  preview from the daily aggregates, change runtime settings. Change forms post CSRF tokens, open in deferred
+  dialogs (the same URL serves the full page without JavaScript), refuse a value changed meanwhile, need
+  `security.manage_roles` and are checked again with the tenant of the entry. Without a runtime settings writer the
+  settings and zone modes are read-only and the pages show how to change them.
+- Runtime settings through `nowo-tech/runtime-setting-contract` (new requirement): a `runtime` node with one entry
+  per setting (`mode`, `zone_modes`, `sample_rate`, `event_sample_rate`, `decisions_days`, `aggregates_days`,
+  `allow_entries_days`; `source` env by default, `on_error` fallback). With a database source the bundle reads the
+  values through the contract's resolver and writes them through its updater; `config_provider` still wins.
+- Audit trail of every policy change with its actor (`AiPolicyChanged` event; codes only, never an address): the
+  log sink (`audit.log_level`, `ai_guard` channel) by default, the audit bundle's action log when its recorder is
+  registered (`audit.auditkit`), or a host `AiGuardAuditSinkInterface` (`audit.sink`). A failing sink, snapshot
+  compile or listener keeps the change.
+- `retention.allow_entries_days` (default 90): `nowo:ai-guard:purge` also deletes expired and revoked entries past it;
+  a failing settings provider purges with the configured retention.
+- Commands `nowo:ai-guard:allowlist:compile`, `allowlist:list`, `allowlist:add` and `allowlist:revoke` (actor
+  `cli:<user>`).
 
 ## [0.1.0] - 2026-12-17
 

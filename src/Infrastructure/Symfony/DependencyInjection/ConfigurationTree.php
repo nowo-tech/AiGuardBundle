@@ -11,6 +11,8 @@ use Nowo\AiGuardBundle\Domain\Model\Band;
 use Nowo\AiGuardBundle\Domain\Model\Mode;
 use Nowo\AiGuardBundle\Domain\Model\Purpose;
 use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
+use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
+use Psr\Log\LogLevel;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 
@@ -35,6 +37,19 @@ final class ConfigurationTree
     /** `security.access_checker` value of the demo checker. */
     public const ALLOW_ALL = 'allow_all';
 
+    /**
+     * Runtime settings (nowo-tech/runtime-setting-contract): `runtime.<name>` => [declared key, default id].
+     */
+    public const RUNTIME = [
+        'mode'               => ['mode', 'ai_guard.mode'],
+        'zone_modes'         => ['zone_modes', 'ai_guard.zone_modes'],
+        'sample_rate'        => ['decisions.sample_rate', 'ai_guard.decisions.sample_rate'],
+        'event_sample_rate'  => ['decisions.event_sample_rate', 'ai_guard.decisions.event_sample_rate'],
+        'decisions_days'     => ['retention.decisions_days', 'ai_guard.retention.decisions_days'],
+        'aggregates_days'    => ['retention.aggregates_days', 'ai_guard.retention.aggregates_days'],
+        'allow_entries_days' => ['retention.allow_entries_days', 'ai_guard.retention.allow_entries_days'],
+    ];
+
     /** Release of the identity stage (`authenticated` conditions, `allow_evidence_block`). */
     public const IDENTITY_STAGE = '0.4';
 
@@ -58,11 +73,30 @@ final class ConfigurationTree
         self::catalog($children);
         self::storage($children);
         self::ui($children);
+        $children
+            ->arrayNode('audit')
+                ->info('Audit trail of policy changes (0.2 S2).')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('auditkit')->info('Write it to the audit bundle\'s action log when its recorder exists.')->defaultTrue()->end()
+                    ->scalarNode('sink')->info('Service id of an AiGuardAuditSinkInterface instead.')->defaultNull()->end()
+                    ->enumNode('log_level')->info('Level of the log sink (ai_guard channel).')->values([LogLevel::DEBUG, LogLevel::INFO, LogLevel::NOTICE, LogLevel::WARNING])->defaultValue(LogLevel::NOTICE)->end()
+                ->end()
+            ->end();
         $children->end();
+        $runtime = [];
+        foreach (self::RUNTIME as $name => [, $key]) {
+            $runtime[$name] = ['key' => $key, 'on_error' => 'fallback'];
+        }
+        RuntimeSettingsConfiguration::appendTo($root, $runtime);
         $root
             ->validate()
                 ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['security'] ?? null) && ($config['security']['access_checker'] ?? null) === self::ALLOW_ALL && ($config['security']['allow_unauthenticated'] ?? false) !== true)
                 ->thenInvalid('nowo_ai_guard.security.access_checker: allow_all lets anybody in and is for demos only; it needs security.allow_unauthenticated: true.')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['allowlist'] ?? null) && ($config['allowlist']['database'] ?? false) === true && is_array($config['decisions'] ?? null) && ($config['decisions']['store'] ?? null) === 'none')
+                ->thenInvalid('nowo_ai_guard.allowlist.database: database allow entries need decisions.store: dbal (the bundle\'s tables).')
             ->end();
     }
 
@@ -215,6 +249,10 @@ final class ConfigurationTree
                         ->defaultValue([])
                     ->end()
                     ->arrayNode('cidrs')->info('Networks always allowed (your monitoring).')->scalarPrototype()->end()->defaultValue([])->end()
+                    ->booleanNode('database')->info('0.2 S2: allow entries managed in the admin pages and the console, compiled into a snapshot file per node.')->defaultFalse()->end()
+                    ->scalarNode('snapshot_path')->info('The compiled allow entries of this node.')->cannotBeEmpty()->defaultValue('%kernel.project_dir%/var/ai_guard/allowlist.json')->end()
+                    ->integerNode('max_days')->info('Longest expiry of a database entry.')->min(1)->max(365)->defaultValue(90)->end()
+                    ->scalarNode('prefix_key_secret')->info('Env-only. Stable key of prefix entries (at least 32 bytes; default kernel.secret).')->cannotBeEmpty()->defaultValue('%kernel.secret%')->end()
                 ->end()
             ->end();
     }
@@ -267,6 +305,7 @@ final class ConfigurationTree
                     ->integerNode('decisions_days')->min(1)->max(365)->defaultValue(30)->end()
                     ->integerNode('aggregates_days')->min(1)->max(3650)->defaultValue(400)->end()
                     ->integerNode('catalog_states_per_source')->min(1)->max(1000)->defaultValue(50)->end()
+                    ->integerNode('allow_entries_days')->info('Days expired or revoked allow entries are kept. Runtime setting.')->min(1)->max(365)->defaultValue(90)->end()
                 ->end()
             ->end()
             ->arrayNode('privacy')
@@ -323,7 +362,7 @@ final class ConfigurationTree
                 ->addDefaultsIfNotSet()
                 ->children()
                     ->append($roles('access_roles', 'Roles that may view the pages.'))
-                    ->append($roles('manage_roles', 'Roles that may change policy, settings and appeals (from 0.2 S2).'))
+                    ->append($roles('manage_roles', 'Roles that may change allow entries, zone modes and runtime settings.'))
                     ->scalarNode('access_checker')->info('Service id of an AiGuardAccessCheckerInterface, or allow_all (demos only).')->defaultNull()->end()
                     ->booleanNode('allow_unauthenticated')->info('Demos only: pages without a signed-in user (actor "anonymous", no roles).')->defaultFalse()->end()
                 ->end()

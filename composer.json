@@ -47,6 +47,7 @@
         "nowo-tech/ai-crawler-catalog": "^0.1",
         "nowo-tech/correlation-contract": "^0.1",
         "nowo-tech/outbound-url-guard-bundle": "^1.6",
+        "nowo-tech/runtime-setting-contract": "^1.1.1",
         "nowo-tech/transaction-contract": "^1.1",
         "nowo-tech/transaction-doctrine": "^1.10.1",
         "psr/clock": "^1.0",
@@ -71,6 +72,7 @@
         "deptrac/deptrac": "^4.7.2",
         "friendsofphp/php-cs-fixer": "^3.95",
         "igor-php/igor-php": "^0.11 || ^0.12",
+        "nowo-tech/audit-kit-bundle": "^2.5",
         "nowo-tech/form-kit-bundle": "^2.25.3",
         "nowo-tech/phpstan-frankenphp": "^1.4",
         "nowo-tech/ui-kit-bundle": "^2.88.1",
@@ -99,12 +101,13 @@
         "symfony/twig-bundle": "Renders the blocked page from @NowoAiGuardBundle/blocked.html.twig (overridable); without Twig a minimal built-in page is served",
         "symfony/translation": "Translated blocked page (10 locales shipped)",
         "symfony/messenger": "decisions.transport: messenger, route Nowo\\AiGuardBundle\\Bridge\\Messenger\\RecordAiGuardDecision to an async transport",
-        "symfony/scheduler": "Schedule nowo:ai-guard:catalog:sync and nowo:ai-guard:purge (or use cron)",
+        "symfony/scheduler": "Schedule nowo:ai-guard:catalog:sync, nowo:ai-guard:purge and nowo:ai-guard:allowlist:compile (or use cron)",
         "nowo-tech/ui-kit-bundle": "Required by the admin pages (ui.enabled): page scaffolds and theme (^2.88.1)",
         "nowo-tech/form-kit-bundle": "Required by the admin pages (ui.enabled): the filter form (^2.25.3)",
         "symfony/form": "Required by the admin pages (ui.enabled)",
         "symfony/security-bundle": "Required by the admin pages (ui.enabled) unless security.allow_unauthenticated",
-        "symfony/security-csrf": "Required by the admin pages (ui.enabled)"
+        "symfony/security-csrf": "Required by the admin pages (ui.enabled)",
+        "nowo-tech/audit-kit-bundle": "Records policy changes (allow entries, zone modes, settings) in its action log (audit.auditkit)"
     },
     "autoload": {
         "psr-4": {

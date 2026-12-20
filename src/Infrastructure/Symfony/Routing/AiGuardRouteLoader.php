@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Infrastructure\Symfony\Routing;
 
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\AdminController;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\PolicyController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
  * The routes of the admin pages under `ui.path_prefix` (default `/admin/ai-guard`): overview, decisions, decision,
- * catalog. Import it with `resource: . type: nowo_ai_guard` (docs/INSTALLATION.md); nothing is registered while
+ * catalog (0.2 S1); zones, zone, zone mode, settings, setting, and with `allowlist.database` the allowlist, new entry
+ * and revoke (0.2 S2). The change routes answer GET (the form page, or its fragment for the deferred dialog) and POST. Import it with `resource: . type: nowo_ai_guard` (docs/INSTALLATION.md); nothing is registered while
  * `ui.enabled` is false.
  */
 final class AiGuardRouteLoader extends Loader
@@ -31,10 +33,38 @@ final class AiGuardRouteLoader extends Loader
     /** `GET {prefix}/catalog`. */
     public const CATALOG = 'nowo_ai_guard_catalog';
 
+    /** `GET {prefix}/zones`. */
+    public const ZONES = 'nowo_ai_guard_zones';
+
+    /** `GET {prefix}/zones/{id}`. */
+    public const ZONE = 'nowo_ai_guard_zone';
+
+    /** `GET|POST {prefix}/zones/{id}/mode`. */
+    public const ZONE_MODE = 'nowo_ai_guard_zone_mode';
+
+    /** `GET {prefix}/allowlist`. */
+    public const ALLOWLIST = 'nowo_ai_guard_allowlist';
+
+    /** `GET|POST {prefix}/allowlist/new`. */
+    public const ALLOW_NEW = 'nowo_ai_guard_allow_new';
+
+    /** `GET|POST {prefix}/allowlist/{id}/revoke`. */
+    public const ALLOW_REVOKE = 'nowo_ai_guard_allow_revoke';
+
+    /** `GET {prefix}/settings`. */
+    public const SETTINGS = 'nowo_ai_guard_settings';
+
+    /** `GET|POST {prefix}/settings/{key}`. */
+    public const SETTING_EDIT = 'nowo_ai_guard_setting_edit';
+
+    /** Requirement of record ids. */
+    private const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
     /**
      * @param string|null $prefix the path prefix, null when the pages are off
+     * @param bool $allowlist whether the allowlist routes exist (`allowlist.database`)
      */
-    public function __construct(private readonly ?string $prefix = null, ?string $env = null)
+    public function __construct(private readonly ?string $prefix = null, ?string $env = null, private readonly bool $allowlist = false)
     {
         parent::__construct($env);
     }
@@ -51,8 +81,20 @@ final class AiGuardRouteLoader extends Loader
         $controller = AdminController::class . '::';
         $routes->add(self::OVERVIEW, new Route($this->prefix . '/', ['_controller' => $controller . 'overview'], [], [], '', [], ['GET', 'HEAD']));
         $routes->add(self::DECISIONS, new Route($this->prefix . '/decisions', ['_controller' => $controller . 'decisions'], [], [], '', [], ['GET', 'HEAD']));
-        $routes->add(self::DECISION, new Route($this->prefix . '/decisions/{id}', ['_controller' => $controller . 'decision'], ['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'], [], '', [], ['GET', 'HEAD']));
+        $routes->add(self::DECISION, new Route($this->prefix . '/decisions/{id}', ['_controller' => $controller . 'decision'], ['id' => self::UUID], [], '', [], ['GET', 'HEAD']));
         $routes->add(self::CATALOG, new Route($this->prefix . '/catalog', ['_controller' => $controller . 'catalog'], [], [], '', [], ['GET', 'HEAD']));
+        $policy = PolicyController::class . '::';
+        $zone   = ['id' => '[a-z][a-z0-9_]{0,63}'];
+        $routes->add(self::ZONES, new Route($this->prefix . '/zones', ['_controller' => $policy . 'zones'], [], [], '', [], ['GET', 'HEAD']));
+        $routes->add(self::ZONE, new Route($this->prefix . '/zones/{id}', ['_controller' => $policy . 'zone'], $zone, [], '', [], ['GET', 'HEAD']));
+        $routes->add(self::ZONE_MODE, new Route($this->prefix . '/zones/{id}/mode', ['_controller' => $policy . 'zoneMode'], $zone, [], '', [], ['GET', 'HEAD', 'POST']));
+        $routes->add(self::SETTINGS, new Route($this->prefix . '/settings', ['_controller' => $policy . 'settings'], [], [], '', [], ['GET', 'HEAD']));
+        $routes->add(self::SETTING_EDIT, new Route($this->prefix . '/settings/{key}', ['_controller' => $policy . 'setting'], ['key' => '[a-z][a-z0-9_.]{0,63}'], [], '', [], ['GET', 'HEAD', 'POST']));
+        if ($this->allowlist) {
+            $routes->add(self::ALLOWLIST, new Route($this->prefix . '/allowlist', ['_controller' => $policy . 'allowlist'], [], [], '', [], ['GET', 'HEAD']));
+            $routes->add(self::ALLOW_NEW, new Route($this->prefix . '/allowlist/new', ['_controller' => $policy . 'allowNew'], [], [], '', [], ['GET', 'HEAD', 'POST']));
+            $routes->add(self::ALLOW_REVOKE, new Route($this->prefix . '/allowlist/{id}/revoke', ['_controller' => $policy . 'allowRevoke'], ['id' => self::UUID], [], '', [], ['GET', 'HEAD', 'POST']));
+        }
 
         return $routes;
     }

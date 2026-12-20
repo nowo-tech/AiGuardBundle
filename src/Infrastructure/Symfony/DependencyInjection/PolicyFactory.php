@@ -29,7 +29,7 @@ use function strtoupper;
  *
  * @phpstan-type RuleConfig array{when: array{class: list<string>, purpose: list<string>, band: list<string>, operator: list<string>, operator_group: list<string>, entry: list<string>, method: list<string>, tenant: list<string>, verified: bool|null, authenticated: bool|null}, action: string, dry_run: bool}
  * @phpstan-type ZoneConfig array{match: array{paths: list<string>, route_globs: list<string>, hosts: list<string>}, mode: string, default_action: string, response: string, fail_closed: bool, allow_evidence_block: bool, tenant_overridable: list<string>, scoring: array{prior: float, medium_at: float, high_at: float}, rules: list<RuleConfig>}
- * @phpstan-type AllowlistConfig array{operators: list<string>, operator_groups: list<string>, purposes: list<string>, cidrs: list<string>}
+ * @phpstan-type AllowlistConfig array{operators: list<string>, operator_groups: list<string>, purposes: list<string>, cidrs: list<string>, database?: bool, snapshot_path?: string, max_days?: int, prefix_key_secret?: string}
  */
 final class PolicyFactory
 {

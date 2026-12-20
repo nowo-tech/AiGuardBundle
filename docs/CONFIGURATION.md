@@ -33,6 +33,10 @@ nowo_ai_guard:
         operator_groups: [search_engine]
         purposes: []              # e.g. [user_fetch]
         cidrs: []                 # your own monitors, e.g. ['192.0.2.0/24']
+        database: false           # 0.2: allow entries managed in the pages / console (needs decisions.store: dbal)
+        snapshot_path: '%kernel.project_dir%/var/ai_guard/allowlist.json'   # compiled entries of this node
+        max_days: 90              # longest expiry of a database entry (1..365)
+        prefix_key_secret: '%kernel.secret%'   # env-only; keys prefix entries; at least 32 bytes
     evidence_weights: {}          # code => weight (-3..3), replaces a detector's weight
     config_provider: ~            # service id: AiGuardConfigProviderInterface (runtime settings)
     tenant_resolver: ~            # service id: TenantResolverInterface
@@ -56,6 +60,7 @@ nowo_ai_guard:
     retention:
         decisions_days: 30        # runtime setting
         aggregates_days: 400      # runtime setting
+        allow_entries_days: 90    # runtime setting: expired / revoked allow entries are purged after this
         catalog_states_per_source: 50
     privacy:
         ip_hash_secret: '%kernel.secret%'   # env-only secret
@@ -73,9 +78,16 @@ nowo_ai_guard:
         per_page: 25              # 5..200
     security:                     # REQ-UI-002 house access pattern
         access_roles: [ROLE_ADMIN]    # view the pages
-        manage_roles: [ROLE_ADMIN]    # change policy, settings and appeals (used from the next 0.2 slices)
+        manage_roles: [ROLE_ADMIN]    # change allow entries, zone modes and runtime settings
         access_checker: ~         # service id: AiGuardAccessCheckerInterface, or allow_all (demos only)
         allow_unauthenticated: false  # demos only; allow_all needs it
+    audit:                        # trail of policy changes (0.2)
+        auditkit: true            # use the audit bundle's action log when its recorder is registered
+        sink: ~                   # service id: AiGuardAuditSinkInterface instead
+        log_level: notice         # level of the default log sink (ai_guard channel)
+    runtime:                      # nowo-tech/runtime-setting-contract, one entry per runtime setting
+        mode: { source: env, key: ai_guard.mode, on_error: fallback }
+        # zone_modes, sample_rate, event_sample_rate, decisions_days, aggregates_days, allow_entries_days: same shape
 ```
 
 ## Modes
@@ -153,6 +165,26 @@ Checked before the zone rules: a match allows the request (`reason_code: allowli
 by default (`operator_groups: [search_engine]`); set `operator_groups: []` to treat them like any crawler.
 `cidrs` broader than /8 (IPv4) or /16 (IPv6) are refused.
 
+### Database allow entries
+
+`allowlist.database: true` adds entries managed in the admin pages and with `nowo:ai-guard:allowlist:*`, checked
+after the configured allowlist and never for a spoofed claim:
+
+| Kind | Value | Matches |
+| --- | --- | --- |
+| `prefix` | an address; stored only as HMAC-SHA256 of its /24 (IPv4) or /48 (IPv6) under `prefix_key_secret` | any verdict from that network |
+| `operator` | a catalog operator id | verified claims of that operator |
+| `cidr` | a network no wider than /8 or /16 | any verdict from that network |
+
+Each entry has an optional zone and tenant, a reason, an expiry of 1 to `max_days` days, and a version (a revoke
+shown at an older version is refused). One entry per kind, value, zone and tenant can be in force.
+
+The request path never queries the database: each node reads `snapshot_path`, written atomically after every change
+made on the node and by `nowo:ai-guard:allowlist:compile` (schedule it every minute on every node so changes made
+elsewhere and expiries arrive). Workers check the file stamp every `catalog.refresh_seconds` and keep the last good
+snapshot when the file is broken. The build fails when `prefix_key_secret` is a literal shorter than 32 bytes; an
+environment value is checked when the first prefix entry is created or matched.
+
 ## Evidence scoring
 
 Requests that no catalog token explains are scored: `score = sigmoid(logit(prior) + Σ weights)`, where only the
@@ -198,9 +230,18 @@ screen) through `config_provider`; everything else is configuration only (env-on
 | `decisions.event_sample_rate` | float 0..1 | `0.01` |
 | `retention.decisions_days` | int 1..365 | `30` |
 | `retention.aggregates_days` | int 1..3650 | `400` |
+| `retention.allow_entries_days` | int 1..365 | `90` |
 
 Values are clamped. The provider is called on every classified request: it must answer from memory (cache what it
 reads; no query on the hot path). If it throws, the request is allowed and the error logged.
+
+Since 0.2 the bundle can read and write them through `nowo-tech/runtime-setting-contract` itself: set
+`runtime.<setting>.source` to `db` or `db_then_env` (default `env`: the configured value only) and register the
+contract's bundle with a source (and a writer to change values from the pages). The contract memoises per request
+and checks its version token every `version_ttl` seconds, so a change reaches every worker within that time without a
+query per request. `on_error: fallback` (default) keeps the configured value when the source fails. `config_provider`
+still replaces all of this. Without a writer the settings and zone mode pages are read-only (Q-AG2-10) and say how to
+change the values.
 
 ## Host ports
 
@@ -214,8 +255,8 @@ See [USAGE.md](USAGE.md#tenants).
 
 ## Admin pages
 
-`ui.enabled: true` registers the read-only admin pages under `ui.path_prefix` (overview, decisions, decision,
-catalog); import them once with `resource: .` and `type: nowo_ai_guard` in your routes. The build fails without
+`ui.enabled: true` registers the admin pages under `ui.path_prefix` (overview, decisions, decision, zones, zone,
+settings, catalog, and with `allowlist.database` the allowlist); import them once with `resource: .` and `type: nowo_ai_guard` in your routes. The build fails without
 UiKit, FormKit, TwigBundle, SecurityBundle (unless `security.allow_unauthenticated`), `framework.form`, the
 translator or `framework.csrf_protection`.
 
@@ -227,4 +268,9 @@ admins to a tenant, set `security.access_checker` to your checker or listen to t
 decision's tenant, the list the tenant of its filter. Nobody signed in is denied unless `allow_unauthenticated`
 (actor `anonymous`, no roles; with `access_checker: allow_all` everybody passes — demos only). Protect the prefix with
 your firewall as well.
+
+Changes (new and revoked allow entries, zone modes, settings) need `security.manage_roles`, post a CSRF token, are
+refused when the value changed since the form was shown, and are checked again with the tenant of the entry. They
+open in deferred dialogs (UiKit remote form dialog); the same URLs serve full pages without JavaScript. Every change is
+recorded with its actor: see [the audit trail](USAGE.md#audit-trail).
 
