@@ -7,10 +7,13 @@ namespace Nowo\AiGuardBundle\Infrastructure\Dbal;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 use function count;
 use function in_array;
@@ -32,8 +35,19 @@ final readonly class DbalRdnsCandidateStore implements RdnsCandidateStoreInterfa
     /**
      * Creates the store.
      */
-    public function __construct(private Connection $connection, private TableNames $tables, private WriteRunnerInterface $writes)
-    {
+    /**
+     * Creates the store.
+     *
+     * @param bool $tolerateMissingTables true while `rdns.enabled` is off: the purge counts a table that was never
+     *                                    migrated as empty (logged as a notice) instead of failing the other purges
+     */
+    public function __construct(
+        private Connection $connection,
+        private TableNames $tables,
+        private WriteRunnerInterface $writes,
+        private bool $tolerateMissingTables = false,
+        private LoggerInterface $logger = new NullLogger(),
+    ) {
     }
 
     /**
@@ -129,9 +143,26 @@ final readonly class DbalRdnsCandidateStore implements RdnsCandidateStoreInterfa
     public function purge(DateTimeImmutable $candidatesBefore, DateTimeImmutable $now): array
     {
         return [
-            'candidates' => (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE first_seen < ?', $this->tables->rdnsCandidate()), [self::date($candidatesBefore)])),
-            'negatives'  => (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE expires_at <= ?', $this->tables->rdnsNegative()), [self::date($now)])),
+            'candidates' => $this->purgeTable(sprintf('DELETE FROM %s WHERE first_seen < ?', $this->tables->rdnsCandidate()), self::date($candidatesBefore)),
+            'negatives'  => $this->purgeTable(sprintf('DELETE FROM %s WHERE expires_at <= ?', $this->tables->rdnsNegative()), self::date($now)),
         ];
+    }
+
+    /**
+     * One purge delete; a missing table counts as empty only while the check is off (ZNW-v-L1).
+     */
+    private function purgeTable(string $sql, string $cutOff): int
+    {
+        try {
+            return (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement($sql, [$cutOff]));
+        } catch (TableNotFoundException $exception) {
+            if (!$this->tolerateMissingTables) {
+                throw $exception;
+            }
+            $this->logger->notice('AI guard reverse-DNS table missing; run the 0.2.1 migration. Nothing purged there.');
+
+            return 0;
+        }
     }
 
     /**

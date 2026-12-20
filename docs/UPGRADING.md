@@ -22,12 +22,16 @@
 
 ## To 0.2.1
 
-Nothing changes until you turn a feature on: reverse DNS, the new range formats and the simulator are off by default.
+Reverse DNS, the new range formats and the simulator are off by default. One thing changes for every host with
+`decisions.store: dbal` (the default): `nowo:ai-guard:purge` now also purges the two reverse-DNS tables below, so they
+are required whether or not `rdns.enabled` is on. Deploy the migration before the code.
 
 ### Reverse-DNS tables
 
-Two tables are added for `rdns.enabled` (they are mapped whether or not it is on, so `doctrine:migrations:diff`
-creates them). Generate your migration from the mapping; on MySQL it amounts to:
+Two tables are added (they are mapped whether or not `rdns.enabled` is on, so `doctrine:migrations:diff` creates
+them). While `rdns.enabled` is off, a purge that finds them missing logs a notice and still runs the other purges;
+with it on, a missing table fails the purge and the commands. Generate your migration from the mapping; on MySQL it
+amounts to:
 
 ```sql
 CREATE TABLE nowo_ai_guard_rdns_candidate (

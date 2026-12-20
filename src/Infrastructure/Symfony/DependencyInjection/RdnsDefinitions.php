@@ -54,6 +54,8 @@ final class RdnsDefinitions
                 new Reference(ServiceDefinitions::P . 'connection'),
                 new Reference(TableNames::class),
                 new Reference(WriteRunnerInterface::class),
+                !$rdns['enabled'],
+                $logger,
             ]));
             $container->setAlias(RdnsCandidateStoreInterface::class, DbalRdnsCandidateStore::class);
             $container->getDefinition(Purger::class)

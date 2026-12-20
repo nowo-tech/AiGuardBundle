@@ -7,6 +7,7 @@ namespace Nowo\AiGuardBundle\Tests\Support;
 use DateTimeImmutable;
 use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
+use RuntimeException;
 
 use function array_keys;
 use function array_slice;
@@ -27,6 +28,9 @@ final class InMemoryRdnsCandidates implements RdnsCandidateStoreInterface
 
     /** @var array<string, string> key => network */
     public array $networks = [];
+
+    /** Thrown by purge() when set. */
+    public ?RuntimeException $purgeFailure = null;
 
     public function capture(string $entryId, string $address, string $network, DateTimeImmutable $now, int $maxCandidates, int $maxPerNetwork): bool
     {
@@ -69,6 +73,9 @@ final class InMemoryRdnsCandidates implements RdnsCandidateStoreInterface
 
     public function purge(DateTimeImmutable $candidatesBefore, DateTimeImmutable $now): array
     {
+        if ($this->purgeFailure instanceof RuntimeException) {
+            throw $this->purgeFailure;
+        }
         $candidates = 0;
         foreach ($this->candidates as $key => $candidate) {
             if ($candidate->firstSeen < $candidatesBefore) {

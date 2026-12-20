@@ -26,10 +26,10 @@ use function trim;
  */
 final class RdnsAddress
 {
-    /** Letters, digits and hyphens per label, dot-separated. */
     /** Label of the negative hashes (house style, audit ZNW-I3). */
     public const NEGATIVE_LABEL = 'nowo-ai-guard/rdns-negative/v1/';
 
+    /** Letters, digits and hyphens per label, dot-separated. */
     private const HOST = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/D';
 
     /**

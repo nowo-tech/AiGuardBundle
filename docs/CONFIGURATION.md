@@ -117,7 +117,7 @@ nowo_ai_guard:
         positive_ttl: 604800      # seconds a verified address counts, 3600..2592000
         negative_ttl: 3600        # seconds a failed address is not checked again, 60..86400
         lookup_timeout: 1.0       # seconds per lookup, 0.1..5
-        max_lookups: 500          # DNS queries per run (a PTR is one, a forward check two: A and AAAA)
+        max_lookups: 500          # DNS queries per run, 3..10000 (a PTR is one, a forward check two: A and AAAA)
         run_budget: 60            # seconds per run
         max_verified_per_entry: 1000   # verified addresses kept per entry (newest first)
         resolver: ~               # service id: ReverseDnsResolverInterface (default: the built-in DNS client)

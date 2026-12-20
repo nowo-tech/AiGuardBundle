@@ -16,6 +16,7 @@ use Nowo\AiGuardBundle\Tests\Support\FakeResolver;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
+use function array_filter;
 use function dirname;
 use function fclose;
 use function flock;
@@ -24,6 +25,7 @@ use function implode;
 use function is_dir;
 use function mkdir;
 use function str_repeat;
+use function str_starts_with;
 
 use const LOCK_EX;
 use const LOCK_NB;
@@ -119,7 +121,7 @@ final class RdnsFlowTest extends KernelTestCase
         $this->connection()->executeStatement('DROP TABLE nowo_ai_guard_rdns_candidate');
         self::assertSame(200, $this->request('/kb/page', 'FinderBot/2.1', '192.0.2.77')->getStatusCode());
         self::assertStringContainsString('error: AI guard reverse-DNS candidate', implode("\n", $this->logger()->lines));
-        foreach (['nowo:ai-guard:rdns:verify', 'nowo:ai-guard:catalog:sync'] as $command) {
+        foreach (['nowo:ai-guard:rdns:verify', 'nowo:ai-guard:catalog:sync', 'nowo:ai-guard:purge'] as $command) {
             try {
                 $this->command($command);
                 self::fail($command . ' hid a database error.');
@@ -156,6 +158,21 @@ final class RdnsFlowTest extends KernelTestCase
     }
 
     #[Test]
+    public function withTheCheckOffMissingTablesNeverStopTheOtherPurges(): void
+    {
+        // A host that upgraded the code before the migration (ZNW-v-L1).
+        $this->boot([]);
+        $this->connection()->executeStatement('DROP TABLE nowo_ai_guard_rdns_candidate');
+        $this->connection()->executeStatement('DROP TABLE nowo_ai_guard_rdns_negative');
+        [$code, $purge] = $this->command('nowo:ai-guard:purge');
+        self::assertSame(0, $code);
+        self::assertStringContainsString('Deleted 0 decisions', $purge);
+        self::assertStringNotContainsString('reverse-DNS', $purge);
+        $notices = array_filter($this->logger()->lines, static fn (string $line): bool => str_starts_with($line, 'notice: AI guard reverse-DNS table missing'));
+        self::assertCount(2, $notices);
+    }
+
+    #[Test]
     public function itNeedsTheDatabaseStoreAndValidResolvers(): void
     {
         foreach ([
@@ -163,6 +180,7 @@ final class RdnsFlowTest extends KernelTestCase
             [['rdns' => ['nameservers' => ['resolver.example']]], 'an IP address, got'],
             [['rdns' => ['nameservers' => ['192.0.2.1', '192.0.2.2', '192.0.2.3', '192.0.2.4']]], 'at most 3 resolvers'],
             [['catalog' => ['formats' => ['yaml']]], 'yaml'],
+            [['rdns' => ['max_lookups' => 2]], 'max_lookups'],
         ] as [$config, $message]) {
             try {
                 $this->boot($config, [], 'standard', false);

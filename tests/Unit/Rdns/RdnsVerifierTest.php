@@ -35,6 +35,7 @@ use Nowo\AiGuardBundle\Tests\Support\RecordingDispatcher;
 use Nowo\AiGuardBundle\Tests\Support\StaticCatalogData;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 
 use function array_keys;
@@ -284,6 +285,21 @@ final class RdnsVerifierTest extends TestCase
         self::assertSame([1, 1], [$off['rdns_candidates'], $off['rdns_negatives']]);
         self::assertSame([], $this->candidates->candidates);
         self::assertSame([], $this->candidates->negatives);
+    }
+
+    #[Test]
+    public function theReverseDnsPurgeRunsLast(): void
+    {
+        $decisions                      = new RecordingDecisionStore();
+        $this->candidates->purgeFailure = new RuntimeException('rdns store down');
+        try {
+            (new Purger($decisions, new InMemoryStateStore(), new StaticConfigProvider(new AiGuardSettings()), $this->clock, rdns: $this->candidates))->purge();
+            self::fail('The reverse-DNS failure was hidden.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('rdns store down', $exception->getMessage());
+        }
+        // The other retention already ran (ZNW-v-L1).
+        self::assertCount(2, $decisions->purges);
     }
 
     #[Test]

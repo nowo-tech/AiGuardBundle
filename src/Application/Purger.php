@@ -67,20 +67,22 @@ final readonly class Purger
             $this->logger->error('AI guard settings unavailable; purging with the configured retention.', ['exception' => $exception::class]);
             $settings = $this->fallback;
         }
-        $now     = $this->clock->now();
+        $now    = $this->clock->now();
+        $counts = [
+            'decisions'      => $this->decisions->purgeDecisions($now->modify(sprintf('-%d days', $settings->decisionsRetentionDays))),
+            'aggregates'     => $this->decisions->purgeAggregates($now->modify(sprintf('-%d days', $settings->aggregatesRetentionDays))),
+            'catalog_states' => $this->states->trim($this->keepStates),
+            'allow_entries'  => $this->allowEntries?->purge($now->modify(sprintf('-%d days', $settings->allowEntriesRetentionDays))) ?? 0,
+        ];
         $appeals = $this->appeals?->purge($now->modify(sprintf('-%d days', $settings->appealsRetentionDays)), $now) ?? ['expired' => 0, 'deleted' => 0];
-        // With rdns off every candidate and negative goes (the cut-offs lie past any row): no raw address outlives the
-        // feature (audit ZNW-L3).
+        // Last, so the other retention runs whatever happens here (audit ZNW-v-L1). With rdns off every candidate and
+        // negative goes (the cut-offs lie past any row): no raw address outlives the feature (audit ZNW-L3).
         $rdns = $this->rdns?->purge(
             new DateTimeImmutable('@' . ($this->rdnsEnabled ? $now->getTimestamp() - $this->candidateTtl : $now->getTimestamp() + self::PAST_EVERY_ROW)),
             new DateTimeImmutable('@' . ($now->getTimestamp() + ($this->rdnsEnabled ? 0 : self::PAST_EVERY_ROW))),
         ) ?? ['candidates' => 0, 'negatives' => 0];
 
-        return [
-            'decisions'       => $this->decisions->purgeDecisions($now->modify(sprintf('-%d days', $settings->decisionsRetentionDays))),
-            'aggregates'      => $this->decisions->purgeAggregates($now->modify(sprintf('-%d days', $settings->aggregatesRetentionDays))),
-            'catalog_states'  => $this->states->trim($this->keepStates),
-            'allow_entries'   => $this->allowEntries?->purge($now->modify(sprintf('-%d days', $settings->allowEntriesRetentionDays))) ?? 0,
+        return $counts + [
             'appeals_expired' => $appeals['expired'],
             'appeals'         => $appeals['deleted'],
             'rdns_candidates' => $rdns['candidates'],
