@@ -207,6 +207,32 @@ final class CatalogInfrastructureTest extends TestCase
     }
 
     #[Test]
+    public function rangesAreReadAgainEveryMinuteWhateverTheStamp(): void
+    {
+        // ZNS-I3: a new file can reuse the inode, mtime second and size of an older one (same stamp)
+        $clock         = new MockClock(Make::NOW);
+        $store         = new InMemoryRangesStore([], 'same');
+        $provider      = new CompiledSnapshotProvider(new StaticCatalogData(), $store, $clock, 5, new NullLogger());
+        $first         = $provider->current();
+        $store->ranges = Make::ranges();
+        $clock->sleep(5);
+        self::assertSame($first, $provider->current(), 'same stamp within the reload interval');
+        self::assertSame(1, $store->loads);
+        $clock->sleep(CompiledSnapshotProvider::RELOAD_SECONDS - 5);
+        $second = $provider->current();
+        self::assertNotSame($first, $second);
+        self::assertNotNull($second->rangesOf('acme.trainbot'));
+        $clock->sleep(CompiledSnapshotProvider::RELOAD_SECONDS);
+        self::assertSame($second, $provider->current(), 'read again, unchanged: the same snapshot');
+        self::assertSame(3, $store->loads);
+        $store->ranges = Make::ranges(new DateTimeImmutable('2026-12-18 10:00:00'));
+        $clock->sleep(CompiledSnapshotProvider::RELOAD_SECONDS);
+        $third = $provider->current();
+        self::assertNotSame($second, $third, 'a re-sync of the same feeds (new fetch time) is picked up');
+        self::assertEquals(new DateTimeImmutable('2026-12-18 10:00:00'), $third->rangesFetchedAt('acme.trainbot'));
+    }
+
+    #[Test]
     public function realFileStampsChange(): void
     {
         $store = new JsonFileRangesStore($this->dir . '/ranges.json');

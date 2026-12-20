@@ -12,7 +12,7 @@
 {% block body %}
     {% include 'demo/_verdict.html.twig' with {verdict: verdict} only %}
 
-    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Three zones', intro: 'Declared in config/packages/nowo_ai_guard.yaml; the first zone that matches a request wins.', kind: 'table', testid: 'demo-zones'} %}
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Four zones', intro: 'Declared in config/packages/nowo_ai_guard.yaml; the first zone that matches a request wins.', kind: 'table', testid: 'demo-zones'} %}
         {% block section_body %}
             <table class="nowo-ui-data-table">
                 <thead><tr><th scope="col">Zone</th><th scope="col">Matches</th><th scope="col">Mode</th><th scope="col">Policy</th></tr></thead>
@@ -20,6 +20,7 @@
                     <tr data-testid="zone-docs"><th scope="row"><code class="nowo-ui-code">docs</code></th><td><a class="nowo-ui-link" href="{{ path('docs_show', {page: 'intro'}) }}">/docs/*</a></td><td>enforce</td><td>block spoofed bots, block purpose <em>training</em>, block suspected automation at band <em>high</em> (HTML 403)</td></tr>
                     <tr data-testid="zone-api"><th scope="row"><code class="nowo-ui-code">api</code></th><td><a class="nowo-ui-link" href="{{ path('api_ping') }}">/api/*</a></td><td>zone mode</td><td>block spoofed bots, answered as <code class="nowo-ui-code">application/problem+json</code> (<code class="nowo-ui-code">AIG_001</code>)</td></tr>
                     <tr data-testid="zone-app"><th scope="row"><code class="nowo-ui-code">app</code></th><td><a class="nowo-ui-link" href="{{ path('app_dashboard') }}">routes app_*</a></td><td>observe</td><td>dry-run rule: a training crawler is logged as <em>would block</em>, never refused</td></tr>
+                    <tr data-testid="zone-members"><th scope="row"><code class="nowo-ui-code">members</code></th><td><a class="nowo-ui-link" href="{{ path('members') }}">/members</a></td><td>enforce</td><td>challenge: a short proof of work, then a pass cookie for 30 minutes; spoofed bots are blocked</td></tr>
                     <tr><th scope="row"><code class="nowo-ui-code">default</code></th><td>everything else (this page, <a class="nowo-ui-link" href="{{ path('decisions') }}">/decisions</a>)</td><td>observe</td><td>classified, never acted on; <code class="nowo-ui-code">/health</code> is exempt</td></tr>
                 </tbody>
             </table>

@@ -1,4 +1,4 @@
-{# 403 of a blocked request. Override in templates/bundles/NowoAiGuardBundle/blocked.html.twig. Variables: code, reference. #}
+{# 403 of a blocked request. Override in templates/bundles/NowoAiGuardBundle/blocked.html.twig. Variables: code, reference, appeal_url (the appeal form, null while appeals are off). #}
 <!doctype html>
 <html lang="{{ app.request.locale|default('en') }}">
 <head>
@@ -19,6 +19,7 @@
     <p>{{ 'ai_guard.blocked.detail'|trans({}, 'NowoAiGuardBundle') }}</p>
     <p>{{ 'ai_guard.blocked.help'|trans({}, 'NowoAiGuardBundle') }}</p>
     <p>{{ 'ai_guard.blocked.reference'|trans({}, 'NowoAiGuardBundle') }} <code>{{ reference }}</code> <code>{{ code }}</code></p>
+    {% if appeal_url|default(null) %}<p><a href="{{ appeal_url }}" data-testid="ai-guard-appeal-link">{{ 'ai_guard.appeal.link'|trans({}, 'NowoAiGuardBundle') }}</a></p>{% endif %}
 </main>
 </body>
 </html>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>ai_guard_allow_entry (0.2 S2; the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardAllowEntry" table="ai_guard_allow_entry" read-only="true">
+        <indexes>
+            <index name="ai_guard_allow_entry_expires_idx" columns="expires_at"/>
+            <index name="ai_guard_allow_entry_tenant_idx" columns="tenant_ref"/>
+            <index name="ai_guard_allow_entry_created_idx" columns="created_at,id"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="ai_guard_allow_entry_active_uniq" columns="active_key"/>
+        </unique-constraints>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="kind" type="string" column="kind" length="16"/>
+        <field name="value" type="string" column="value" length="64"/>
+        <field name="zone" type="string" column="zone" length="64" nullable="true"/>
+        <field name="tenantRef" type="string" column="tenant_ref" length="128" nullable="true"/>
+        <field name="reason" type="string" column="reason" length="255"/>
+        <field name="source" type="string" column="source" length="16"/>
+        <field name="appealId" type="string" column="appeal_id" length="36" nullable="true"/>
+        <field name="createdBy" type="string" column="created_by" length="128"/>
+        <field name="createdAt" type="datetime_immutable" column="created_at"/>
+        <field name="expiresAt" type="datetime_immutable" column="expires_at"/>
+        <field name="revokedAt" type="datetime_immutable" column="revoked_at" nullable="true"/>
+        <field name="revokedBy" type="string" column="revoked_by" length="128" nullable="true"/>
+        <field name="version" type="integer" column="version"/>
+        <field name="activeKey" type="string" column="active_key" length="64" nullable="true">
+            <options>
+                <option name="fixed">true</option>
+            </options>
+        </field>
+    </entity>
+</doctrine-mapping>

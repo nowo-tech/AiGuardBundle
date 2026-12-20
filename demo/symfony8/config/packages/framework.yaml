@@ -8,6 +8,13 @@ framework:
     default_path: '%kernel.project_dir%/translations'
     fallbacks: ['en']
   assets: ~
+  # Dedicated pool of the AI guard rate-limit counters (challenge verify and appeal form): APCu drops expired items,
+  # unlike a filesystem cache.app. On several nodes use a shared Redis pool (cache.adapter.redis) instead.
+  cache:
+    pools:
+      cache.ai_guard_rate_limiter:
+        adapter: cache.adapter.apcu
+        default_lifetime: 3600
   php_errors:
     log: true
   # The demo is reached directly (loopback port of the container). Behind a reverse proxy list its address here, or the

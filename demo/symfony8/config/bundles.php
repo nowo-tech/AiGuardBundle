@@ -13,5 +13,6 @@ return [
     Nowo\TwigInspectorBundle\NowoTwigInspectorBundle::class        => ['dev' => true, 'test' => true],
     Nowo\UiKitBundle\NowoUiKitBundle::class                        => ['all' => true],
     Nowo\OutboundUrlGuardBundle\NowoOutboundUrlGuardBundle::class  => ['all' => true],
+    Nowo\AltchaTypeBundle\NowoAltchaTypeBundle::class              => ['all' => true],
     Nowo\AiGuardBundle\NowoAiGuardBundle::class                    => ['all' => true],
 ];

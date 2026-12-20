@@ -1,0 +1,19 @@
+{# AI Guard catalog status (UiKit list scaffold). Variable: page (View\ListPage); rows carry `state` (fresh | stale | unsupported) and `url`. #}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+
+{% block nowo_ui_list_row %}
+    {% set _b = page.bundle %}
+    {% for column in page.columns %}
+        {%- set _value = row[column.key]|default(null) %}
+        {%- set _blank = column.key != 'state' and (_value is null or _value is same as('')) %}
+        <td class="{{ nowo_ui_class('table_cell', _b) }}{{ _blank ? ' ' ~ nowo_ui_class('table_cell_muted', _b) }} nowo-ui-cell--{{ column.align }}" data-label="{{ column.label|nowo_ui_trans }}"{% if not column.required and column.priority and column.priority > 1 %} data-nowo-ui-priority="{{ column.priority }}"{% endif %}>
+            {%- if column.key == 'state' -%}
+                <span class="{{ nowo_ui_class({stale: 'badge_warning', fresh: 'badge_success'}[_value] ?? 'badge_neutral', _b) }}" data-testid="ai-guard-source-state" data-state="{{ _value }}">{{ ('ai_guard.admin.catalog.' ~ _value)|trans({}, 'NowoAiGuardBundle') }}</span>
+            {%- elseif column.key == 'source' -%}
+                <span title="{{ row.url }}">{{ _value }}</span>
+            {%- else -%}
+                {{ _blank ? '—' : _value }}
+            {%- endif -%}
+        </td>
+    {% endfor %}
+{% endblock %}

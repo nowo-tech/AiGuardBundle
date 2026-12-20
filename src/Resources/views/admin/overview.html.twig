@@ -1,0 +1,22 @@
+{# AI Guard admin overview (UiKit dashboard scaffold). Variables: page (View\DashboardPage), breakdown and operators (View\Table). #}
+{% extends '@NowoUiKit/page/dashboard.html.twig' %}
+
+{% block nowo_ui_dashboard_cards %}
+    {{ include(nowo_ui_partial('card', page.bundle), {
+        title: 'ai_guard.admin.overview.breakdown'|trans({}, 'NowoAiGuardBundle'),
+        intro: 'ai_guard.admin.overview.breakdown_intro'|trans({}, 'NowoAiGuardBundle'),
+        body: breakdown.rows is empty
+            ? include(nowo_ui_partial('empty', page.bundle), {empty: empty, bundle: page.bundle}, false)
+            : include(nowo_ui_partial('table', page.bundle), {table: breakdown, bundle: page.bundle}, false),
+        bundle: page.bundle,
+        attr: {'data-testid': 'ai-guard-breakdown-card'},
+    }, false) }}
+    {{ include(nowo_ui_partial('card', page.bundle), {
+        title: 'ai_guard.admin.overview.operators'|trans({}, 'NowoAiGuardBundle'),
+        body: operators.rows is empty
+            ? include(nowo_ui_partial('empty', page.bundle), {empty: empty, bundle: page.bundle}, false)
+            : include(nowo_ui_partial('table', page.bundle), {table: operators, bundle: page.bundle}, false),
+        bundle: page.bundle,
+        attr: {'data-testid': 'ai-guard-operators-card'},
+    }, false) }}
+{% endblock %}

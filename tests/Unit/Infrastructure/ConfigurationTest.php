@@ -86,7 +86,20 @@ final class ConfigurationTest extends TestCase
     {
         yield 'unknown key' => [['nope' => 1], 'Unrecognized option'];
         yield 'bad zone id' => [['zones' => ['Kb' => []]], 'zone ids'];
-        yield 'later action' => [['zones' => ['kb' => ['rules' => [['when' => [], 'action' => 'challenge']]]]], 'available from AiGuardBundle 0.2'];
+        yield 'later action' => [['zones' => ['kb' => ['rules' => [['when' => [], 'action' => 'throttle']]]]], 'available from AiGuardBundle 0.4'];
+        yield 'challenge rule without opt-in' => [['zones' => ['kb' => ['rules' => [['when' => [], 'action' => 'challenge']]]]], 'needs challenge.enabled: true'];
+        yield 'challenge overridable without opt-in' => [['zones' => ['kb' => ['tenant_overridable' => ['allow', 'challenge']]]], 'needs challenge.enabled: true'];
+        yield 'challenge evidence without opt-in' => [['zones' => ['kb' => ['evidence_action' => 'challenge']]], 'needs challenge.enabled: true'];
+        yield 'challenge without secret' => [['zones' => ['kb' => ['challenge' => true]]], 'challenge.secret'];
+        yield 'challenge of verified class' => [['zones' => ['kb' => ['challenge' => true, 'rules' => [['when' => ['class' => ['verified_bot', 'verified_agent']], 'action' => 'challenge']]]], 'challenge' => ['secret' => 'x']], 'never challenged'];
+        yield 'challenge of verified flag' => [['zones' => ['kb' => ['challenge' => true, 'rules' => [['when' => ['verified' => true], 'action' => 'challenge']]]], 'challenge' => ['secret' => 'x']], 'never challenged'];
+        yield 'challenge status' => [['zones' => ['kb' => ['challenge' => ['status' => 404]]]], 'status'];
+        yield 'challenge fallback' => [['zones' => ['kb' => ['challenge' => ['fallback' => 'allow']]]], 'fallback'];
+        yield 'challenge key id' => [['challenge' => ['key_id' => 'a b']], 'key_id'];
+        yield 'challenge previous id' => [['challenge' => ['previous' => ['a b' => 'x']]], 'previous'];
+        yield 'challenge previous current' => [['challenge' => ['key_id' => 'k2', 'previous' => ['k2' => 'x']]], 'cannot also be a previous key'];
+        yield 'challenge path' => [['challenge' => ['path' => 'challenge']], 'challenge.path'];
+        yield 'challenge ttl' => [['challenge' => ['pass_ttl' => 10]], 'pass_ttl'];
         yield 'unknown action' => [['zones' => ['kb' => ['rules' => [['when' => [], 'action' => 'tarpit']]]]], 'Unknown action'];
         yield 'unknown class' => [['zones' => ['kb' => ['rules' => [['when' => ['class' => 'robot'], 'action' => 'log']]]]], 'Unknown value'];
         yield 'unknown purpose' => [['zones' => ['kb' => ['rules' => [['when' => ['purpose' => 'robots'], 'action' => 'log']]]]], 'Unknown value'];
@@ -96,7 +109,7 @@ final class ConfigurationTest extends TestCase
         yield 'bad mode' => [['mode' => 'on'], 'mode'];
         yield 'authenticated condition' => [['zones' => ['kb' => ['rules' => [['when' => ['authenticated' => false], 'action' => 'block']]]]], 'identity stage'];
         yield 'evidence block' => [['zones' => ['kb' => ['allow_evidence_block' => true]]], 'identity stage'];
-        yield 'later default action' => [['zones' => ['kb' => ['default_action' => 'challenge']]], 'default_action'];
+        yield 'challenge default action without opt-in' => [['zones' => ['kb' => ['default_action' => 'challenge']]], 'needs challenge.enabled: true'];
     }
 
     /**

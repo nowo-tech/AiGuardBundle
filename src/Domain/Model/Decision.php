@@ -35,6 +35,14 @@ final readonly class Decision
     }
 
     /**
+     * Whether the request gets the challenge interstitial instead of the controller.
+     */
+    public function challenges(): bool
+    {
+        return $this->action === Action::Challenge;
+    }
+
+    /**
      * Whether something other than `allow` was decided or would have been (such decisions are always stored).
      */
     public function isNotable(): bool

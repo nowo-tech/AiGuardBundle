@@ -47,6 +47,7 @@
         "nowo-tech/ai-crawler-catalog": "^0.1",
         "nowo-tech/correlation-contract": "^0.1",
         "nowo-tech/outbound-url-guard-bundle": "^1.6",
+        "nowo-tech/runtime-setting-contract": "^1.1.1",
         "nowo-tech/transaction-contract": "^1.1",
         "nowo-tech/transaction-doctrine": "^1.10.1",
         "psr/clock": "^1.0",
@@ -71,7 +72,11 @@
         "deptrac/deptrac": "^4.7.2",
         "friendsofphp/php-cs-fixer": "^3.95",
         "igor-php/igor-php": "^0.11 || ^0.12",
+        "nowo-tech/altcha-type-bundle": "^1.5.2",
+        "nowo-tech/audit-kit-bundle": "^2.5",
+        "nowo-tech/form-kit-bundle": "^2.25.3",
         "nowo-tech/phpstan-frankenphp": "^1.4",
+        "nowo-tech/ui-kit-bundle": "^2.88.1",
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan": "^2.3",
         "phpstan/phpstan-phpunit": "^2.0",
@@ -79,18 +84,35 @@
         "phpunit/phpunit": "^11.5",
         "rector/rector": "^2.8",
         "symfony/browser-kit": "^7.4 || ^8.0",
+        "symfony/form": "^7.4 || ^8.0",
         "symfony/messenger": "^7.4 || ^8.0",
         "symfony/phpunit-bridge": "^7.4 || ^8.0",
         "symfony/process": "^7.4 || ^8.0",
+        "symfony/rate-limiter": "^7.4 || ^8.0",
+        "symfony/security-bundle": "^7.4 || ^8.0",
+        "symfony/security-csrf": "^7.4 || ^8.0",
         "symfony/translation": "^7.4 || ^8.0",
         "symfony/twig-bundle": "^7.4 || ^8.0",
         "symfony/yaml": "^7.4.12 || ^8.0.12"
+    },
+    "conflict": {
+        "nowo-tech/altcha-type-bundle": "<1.5.2",
+        "nowo-tech/form-kit-bundle": "<2.25.3",
+        "nowo-tech/ui-kit-bundle": "<2.88.1"
     },
     "suggest": {
         "symfony/twig-bundle": "Renders the blocked page from @NowoAiGuardBundle/blocked.html.twig (overridable); without Twig a minimal built-in page is served",
         "symfony/translation": "Translated blocked page (10 locales shipped)",
         "symfony/messenger": "decisions.transport: messenger, route Nowo\\AiGuardBundle\\Bridge\\Messenger\\RecordAiGuardDecision to an async transport",
-        "symfony/scheduler": "Schedule nowo:ai-guard:catalog:sync and nowo:ai-guard:purge (or use cron)"
+        "symfony/scheduler": "Schedule nowo:ai-guard:catalog:sync, nowo:ai-guard:purge and nowo:ai-guard:allowlist:compile (or use cron)",
+        "nowo-tech/ui-kit-bundle": "Required by the admin pages (ui.enabled): page scaffolds and theme (^2.88.1)",
+        "nowo-tech/form-kit-bundle": "Required by the admin pages (ui.enabled): the filter form (^2.25.3)",
+        "symfony/form": "Required by the admin pages (ui.enabled)",
+        "symfony/security-bundle": "Required by the admin pages (ui.enabled) unless security.allow_unauthenticated",
+        "symfony/security-csrf": "Required by the admin pages (ui.enabled)",
+        "nowo-tech/audit-kit-bundle": "Records policy changes (allow entries, zone modes, settings) in its action log (audit.auditkit)",
+        "nowo-tech/altcha-type-bundle": "Required by the challenge action (zones.*.challenge.enabled) with the default provider: the proof-of-work widget and its single-use verification (^1.5.2)",
+        "symfony/rate-limiter": "Required by the challenge action: the verify endpoint is rate-limited per client network"
     },
     "autoload": {
         "psr-4": {
@@ -133,7 +155,7 @@
             "bundle": "Nowo\\AiGuardBundle\\NowoAiGuardBundle"
         },
         "branch-alias": {
-            "dev-main": "0.1.x-dev"
+            "dev-main": "0.2.x-dev"
         }
     },
     "config": {

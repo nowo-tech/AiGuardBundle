@@ -1,0 +1,13 @@
+{# AI Guard decision list (UiKit list scaffold, keyset pager). Variables: page (View\ListPage), next_cursor, query. #}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+
+{% block nowo_ui_list_after %}
+    {{ include(nowo_ui_partial('keyset_pager', page.bundle), {
+        next_cursor: next_cursor,
+        route: 'nowo_ai_guard_decisions',
+        route_params: {},
+        query: query,
+        testid: 'ai-guard-decisions-pager',
+        bundle: page.bundle,
+    }, false) }}
+{% endblock %}

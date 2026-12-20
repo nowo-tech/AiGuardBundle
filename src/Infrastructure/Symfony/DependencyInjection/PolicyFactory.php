@@ -17,6 +17,7 @@ use Nowo\AiGuardBundle\Domain\Policy\Rule;
 use Nowo\AiGuardBundle\Domain\Policy\RuleCondition;
 use Nowo\AiGuardBundle\Domain\Policy\Scoring;
 use Nowo\AiGuardBundle\Domain\Policy\Zone;
+use Nowo\AiGuardBundle\Domain\Policy\ZoneChallenge;
 use Nowo\AiGuardBundle\Domain\Policy\ZoneMatcher;
 
 use function array_map;
@@ -28,8 +29,8 @@ use function strtoupper;
  * pattern, CIDR or scoring) and as the service factory, so the compiled policy is shared, immutable data.
  *
  * @phpstan-type RuleConfig array{when: array{class: list<string>, purpose: list<string>, band: list<string>, operator: list<string>, operator_group: list<string>, entry: list<string>, method: list<string>, tenant: list<string>, verified: bool|null, authenticated: bool|null}, action: string, dry_run: bool}
- * @phpstan-type ZoneConfig array{match: array{paths: list<string>, route_globs: list<string>, hosts: list<string>}, mode: string, default_action: string, response: string, fail_closed: bool, allow_evidence_block: bool, tenant_overridable: list<string>, scoring: array{prior: float, medium_at: float, high_at: float}, rules: list<RuleConfig>}
- * @phpstan-type AllowlistConfig array{operators: list<string>, operator_groups: list<string>, purposes: list<string>, cidrs: list<string>}
+ * @phpstan-type ZoneConfig array{match: array{paths: list<string>, route_globs: list<string>, hosts: list<string>}, mode: string, default_action: string, response: string, fail_closed: bool, allow_evidence_block: bool, tenant_overridable: list<string>, scoring: array{prior: float, medium_at: float, high_at: float}, rules: list<RuleConfig>, challenge?: array{enabled: bool, fallback: string, status: int}, evidence_action?: string|null}
+ * @phpstan-type AllowlistConfig array{operators: list<string>, operator_groups: list<string>, purposes: list<string>, cidrs: list<string>, database?: bool, snapshot_path?: string, max_days?: int, prefix_key_secret?: string}
  */
 final class PolicyFactory
 {
@@ -81,7 +82,9 @@ final class PolicyFactory
         foreach (array_values($config['rules']) as $index => $rule) {
             $rules[] = self::rule($index, $rule);
         }
-        $match = $config['match'];
+        $match     = $config['match'];
+        $challenge = ($config['challenge']['enabled'] ?? false) ? new ZoneChallenge(Action::from($config['challenge']['fallback'] ?? 'log'), $config['challenge']['status'] ?? 403) : null;
+        $evidence  = $config['evidence_action'] ?? null;
 
         return new Zone(
             new ZoneId($id),
@@ -94,6 +97,8 @@ final class PolicyFactory
             $config['allow_evidence_block'],
             array_map(Action::from(...), $config['tenant_overridable']),
             new Scoring($config['scoring']['prior'], $config['scoring']['medium_at'], $config['scoring']['high_at']),
+            $challenge,
+            $evidence !== null ? Action::from($evidence) : ($challenge instanceof ZoneChallenge ? Action::Challenge : Action::Log),
         );
     }
 

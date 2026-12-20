@@ -39,6 +39,10 @@ file and the time it was checked. It holds no request data. It re-checks the sta
 `catalog.refresh_seconds` and replaces the snapshot as a whole when the file changed, so a sync on the node reaches
 every worker within seconds without a restart. An unreadable file keeps the previous snapshot and logs an error.
 
+`CompiledAllowSnapshotProvider` (0.2) does the same for the allowlist snapshot file: last snapshot, stamp and check
+time, no request data. `AllowlistManager`, `SettingsManager`, `PolicyAuditor`, the audit sinks and the controllers keep
+nothing between calls; the runtime settings contract memoises per request and checks its version token.
+
 ## Worker test
 
 `tests/Integration/Worker/WorkerModeTest.php`: one kernel (debug off) serves 5 000 requests rotating two tenants with
@@ -47,11 +51,24 @@ human clients. Halfway the ranges file is replaced and the clock advanced: the n
 (old verified addresses become spoofs). Every response matches its own request, nothing is pending on a request
 after `kernel.terminate`, the aggregate total equals the request count, and memory growth after the warm-up stays
 below 2 MiB. `tests/Integration/Messenger/MessengerTest.php` checks one message per request with an async transport.
+`WorkerModeTest::allowEntriesReachEveryWorkerWithoutStaleState` serves 1 200 requests on one kernel while entries are
+created and revoked and another node replaces the snapshot file: after each change and the refresh interval every
+request sees the current list, never a stale one.
+`WorkerModeTest::passesNeverLeakBetweenVisitorsOfOneWorker` serves 1 500 requests on one kernel to two visitors of a
+challenge zone (different networks and browsers): the pass one visitor earns halfway lets only that visitor through,
+the other's copied cookie is challenged, and the codec, gate and issuer keep no per-request state.
+The appeal services (`AppealKeys`, `AppealSubmitter`, `AppealReviewer`, `AppealLinker`, `AppealRateLimiter`, the
+DBAL appeal store and the personal data port) hold only configuration: the link and form tokens are stateless HMACs,
+the counters live in the rate limiter cache and the reference, network and message pass as arguments.
+`AppealOperationsTest::oneBootedKernelTakesAppealsOfTwoNetworksWithNothingKept` serves 600 status requests from two
+networks on one kernel while the appeal is rejected halfway: each sees only its own network's appeal and the current
+status, and memory growth after the warm-up stays below 2 MiB.
 
 ## Static analysis
 
 PHPStan level max with `nowo-tech/phpstan-frankenphp` (classic, worker-strict and hardening rulesets) and Igor
-(`composer igor`). The three accepted Igor findings are annotated in place with `@igor-ignore` and a reason: the
+(`composer igor`). Accepted Igor findings are annotated in place with `@igor-ignore` and a reason (0.2 adds the allowlist snapshot
+cache, the runtime settings updater call and `DateTimeImmutable::add()`); in 0.1 they were the
 snapshot cache (two lines) and a false positive on `DateTimeImmutable::setTimezone()`; the write-unit closures are
 called at once and not kept.
 

@@ -1,0 +1,12 @@
+{#- AI Guard read-only change route as the body of the deferred dialog. Variable: page (View\ShowPage). -#}
+{% extends '@NowoUiKit/layout/fragment.html.twig' %}
+
+{% block body %}
+    <div data-testid="ai-guard-read-only">
+        <p>{{ page.header.intro|nowo_ui_trans }}</p>
+        {{ include('@NowoAiGuardBundle/admin/_read_only_hint.html.twig', {bundle: page.bundle}, false) }}
+        <div class="{{ nowo_ui_class('form_actions', page.bundle) }}" data-nowo-ui-dialog-actions>
+            <button type="button" class="{{ nowo_ui_class('btn_secondary', page.bundle) }}" data-nowo-ui-dialog-close>{{ 'action.close'|trans({}, 'NowoUiKitBundle') }}</button>
+        </div>
+    </div>
+{% endblock %}

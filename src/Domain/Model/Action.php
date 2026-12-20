@@ -7,8 +7,9 @@ namespace Nowo\AiGuardBundle\Domain\Model;
 use function in_array;
 
 /**
- * What the policy does with a verdict (contract section 9.1). 0.1.0 executes `allow`, `log` and `block`; the other
- * cases are part of the model so later versions slot in without a format change.
+ * What the policy does with a verdict (contract section 9.1). 0.1.0 executes `allow`, `log` and `block`; 0.2 adds
+ * `challenge` (proof-of-work interstitial, only in zones with `challenge.enabled`). `throttle` and `flag` are part of
+ * the model so later versions slot in without a format change.
  */
 enum Action: string
 {
@@ -19,8 +20,11 @@ enum Action: string
     case Throttle  = 'throttle';
     case Flag      = 'flag';
 
-    /** Actions a 0.1.0 configuration may use. */
-    public const SUPPORTED = ['allow', 'log', 'block'];
+    /** Actions a configuration may use (`challenge` from 0.2, only in zones with `challenge.enabled`). */
+    public const SUPPORTED = ['allow', 'log', 'challenge', 'block'];
+
+    /** Actions a 0.1 configuration could use (the default of `tenant_overridable`, unchanged on upgrade). */
+    public const BASIC = ['allow', 'log', 'block'];
 
     /**
      * Whether the action changes the response.

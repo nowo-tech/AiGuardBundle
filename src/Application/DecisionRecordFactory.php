@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Application;
 
+use DateTimeImmutable;
 use DateTimeZone;
 use Nowo\AiGuardBundle\Domain\Catalog\Cidr;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionRecord;
@@ -55,8 +56,8 @@ final readonly class DecisionRecordFactory
     public function build(Decision $decision, RequestFacts $facts, float $sampleRate): DecisionRecord
     {
         $verdict = $decision->verdict;
-        $epoch   = $verdict->decidedAt->setTimezone(new DateTimeZone('UTC'))->format('Ym');
-        $key     = hash_hmac('sha256', self::KEY_LABEL . $epoch, $this->secret, true);
+        $epoch   = self::epoch($verdict->decidedAt);
+        $key     = $this->monthlyKey($epoch);
         $bot     = in_array($verdict->class, self::BOT_CLASSES, true);
 
         return new DecisionRecord(
@@ -74,7 +75,7 @@ final readonly class DecisionRecordFactory
             $decision->reason->value,
             $decision->ruleRef,
             $verdict->evidence,
-            substr(hash_hmac('sha256', Cidr::prefixOf($facts->clientIp), $key), 0, 32),
+            self::hashPrefix($facts->clientIp, $key),
             $epoch,
             hash_hmac('sha256', 'ua:' . $facts->userAgent, $key),
             $bot && $this->storeUaExcerpt && $facts->userAgent !== '' ? mb_strcut($facts->userAgent, 0, self::EXCERPT_BYTES, 'UTF-8') : null,
@@ -83,5 +84,42 @@ final readonly class DecisionRecordFactory
             $verdict->catalogVersion,
             $decision->isNotable() || $this->sampler->hit($sampleRate),
         );
+    }
+
+    /**
+     * The keyed hash of the /24 or /48 of an address at a time, and its key epoch (`YYYYMM`): the form decision rows
+     * store, so an appeal's network can be compared with its decision's within the same month (0.2 S4).
+     *
+     * @return array{hash: string, epoch: string}
+     */
+    public function prefixHash(string $clientIp, DateTimeImmutable $at): array
+    {
+        $epoch = self::epoch($at);
+
+        return ['hash' => self::hashPrefix($clientIp, $this->monthlyKey($epoch)), 'epoch' => $epoch];
+    }
+
+    /**
+     * The key epoch of a time (UTC month).
+     */
+    private static function epoch(DateTimeImmutable $at): string
+    {
+        return $at->setTimezone(new DateTimeZone('UTC'))->format('Ym');
+    }
+
+    /**
+     * The monthly key of an epoch.
+     */
+    private function monthlyKey(string $epoch): string
+    {
+        return hash_hmac('sha256', self::KEY_LABEL . $epoch, $this->secret, true);
+    }
+
+    /**
+     * The 32-hex hash of the network of an address under a monthly key.
+     */
+    private static function hashPrefix(string $clientIp, string $key): string
+    {
+        return substr(hash_hmac('sha256', Cidr::prefixOf($clientIp), $key), 0, 32);
     }
 }

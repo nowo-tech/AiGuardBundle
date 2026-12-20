@@ -15,6 +15,10 @@ final readonly class TableNames
 
     public const CATALOG_STATE = 'ai_guard_catalog_state';
 
+    public const ALLOW_ENTRY = 'ai_guard_allow_entry';
+
+    public const APPEAL = 'ai_guard_appeal';
+
     /**
      * Creates the table names.
      */
@@ -44,5 +48,21 @@ final readonly class TableNames
     public function catalogState(): string
     {
         return $this->prefix . self::CATALOG_STATE;
+    }
+
+    /**
+     * Database allow entries (0.2 S2).
+     */
+    public function allowEntry(): string
+    {
+        return $this->prefix . self::ALLOW_ENTRY;
+    }
+
+    /**
+     * Appeals (0.2 S4).
+     */
+    public function appeal(): string
+    {
+        return $this->prefix . self::APPEAL;
     }
 }

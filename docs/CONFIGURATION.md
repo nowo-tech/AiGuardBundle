@@ -9,15 +9,19 @@
 - [Allowlist](#allowlist)
 - [Evidence scoring](#evidence-scoring)
 - [Catalog and ranges](#catalog-and-ranges)
+- [Rate-limit counters](#rate-limit-counters)
 - [Decisions and retention](#decisions-and-retention)
 - [Privacy](#privacy)
 - [Doctrine](#doctrine)
 - [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
 - [Host ports](#host-ports)
+- [Admin pages](#admin-pages)
+- [Challenge](#challenge)
+- [Appeals](#appeals)
 
 The tree is strict: an unknown key, an unknown class, purpose or band, an invalid pattern or a zone id outside
-`[a-z0-9_]{1,64}` fails the container build. The actions `challenge`, `throttle` and `flag` are refused with a
-message naming the release that brings them.
+`[a-z0-9_]{1,64}` fails the container build. The actions `throttle` and `flag` are refused with a message naming the
+release that brings them; `challenge` needs the zone to opt in (see [Challenge](#challenge)).
 
 ## Full reference
 
@@ -32,6 +36,10 @@ nowo_ai_guard:
         operator_groups: [search_engine]
         purposes: []              # e.g. [user_fetch]
         cidrs: []                 # your own monitors, e.g. ['192.0.2.0/24']
+        database: false           # 0.2: allow entries managed in the pages / console (needs decisions.store: dbal)
+        snapshot_path: '%kernel.project_dir%/var/ai_guard/allowlist.json'   # compiled entries of this node
+        max_days: 90              # longest expiry of a database entry (1..365)
+        prefix_key_secret: '%kernel.secret%'   # env-only; keys prefix entries; at least 32 bytes
     evidence_weights: {}          # code => weight (-3..3), replaces a detector's weight
     config_provider: ~            # service id: AiGuardConfigProviderInterface (runtime settings)
     tenant_resolver: ~            # service id: TenantResolverInterface
@@ -55,6 +63,8 @@ nowo_ai_guard:
     retention:
         decisions_days: 30        # runtime setting
         aggregates_days: 400      # runtime setting
+        allow_entries_days: 90    # runtime setting: expired / revoked allow entries are purged after this
+        appeals_days: 90          # runtime setting: open appeals expire, resolved ones are deleted after this
         catalog_states_per_source: 50
     privacy:
         ip_hash_secret: '%kernel.secret%'   # env-only secret
@@ -65,6 +75,49 @@ nowo_ai_guard:
         mapping: xml              # xml | attribute
     write_unit:
         max_attempts: 3           # replays after a deadlock / lock wait / serialization failure
+    ui:
+        enabled: false            # read-only admin pages (UiKit / FormKit); routes: type nowo_ai_guard
+        path_prefix: /admin/ai-guard
+        layout: ~                 # Twig layout of the pages (null: nowo_ui_kit.layouts.admin)
+        per_page: 25              # 5..200
+    security:                     # REQ-UI-002 house access pattern
+        access_roles: [ROLE_ADMIN]    # view the pages
+        manage_roles: [ROLE_ADMIN]    # change allow entries, zone modes and runtime settings
+        access_checker: ~         # service id: AiGuardAccessCheckerInterface, or allow_all (demos only)
+        allow_unauthenticated: false  # demos only; allow_all needs it
+    audit:                        # trail of policy changes (0.2)
+        auditkit: true            # use the audit bundle's action log when its recorder is registered
+        sink: ~                   # service id: AiGuardAuditSinkInterface instead
+        log_level: notice         # level of the default log sink (ai_guard channel)
+    runtime:                      # nowo-tech/runtime-setting-contract, one entry per runtime setting
+        mode: { source: env, key: ai_guard.mode, on_error: fallback }
+        # zone_modes, sample_rate, event_sample_rate, decisions_days, aggregates_days, allow_entries_days, pass_ttl,
+        # collect_contact, allow_days, appeals_days
+    challenge:                    # 0.2: the challenge action; zones opt in with zones.<id>.challenge
+        provider: altcha          # altcha (AltchaTypeBundle) | service id: ChallengeProviderInterface
+        altcha_profile: ai_guard  # proof-of-work profile (declared by the bundle when the host has none)
+        pass_ttl: 1800            # seconds, 60..86400 (runtime setting)
+        secret: ~                 # env-only; signs the passes; required when a zone enables challenge; >= 32 bytes
+        key_id: k1                # id of the current key, written in every pass
+        previous: {}              # env-only; key id => secret of previous keys (accepted, never issued)
+        path: /_ai-guard/challenge   # verify endpoint (POST, exempt from classification)
+        rate_limit:
+            per_minute: 30        # verify attempts per minute and client /24 or /48
+            global_per_minute: 600   # verify attempts per minute for the whole site (counted first)
+            cache_pool: cache.app # counters: a dedicated pool that drops expired items (see "Rate-limit counters")
+    appeals:                      # 0.2: the appeal form of the 403 and challenge pages (needs allowlist.database)
+        enabled: false
+        path: /_ai-guard/appeal   # {path}/{reference} and {path}/{reference}/status (public, exempt)
+        collect_contact: false    # ask for an optional contact e-mail (Q-AG2-6; runtime setting)
+        allow_days: 30            # expiry of the allow entry an approval creates, capped by allowlist.max_days (runtime setting)
+        message_max: 1000         # characters, 100..1000
+        max_open: 1000            # new appeals are refused while this many are open
+        rate_limit:               # per hour, keyed hashes in the pool (no address)
+            per_prefix: 3         # per client /24 or /48
+            per_reference: 3
+            global: 100
+            status_per_prefix: 60 # status page views
+            cache_pool: cache.app # see "Rate-limit counters"; per_reference and global count only valid posts
 ```
 
 ## Modes
@@ -92,8 +145,13 @@ zones:
         response: auto               # auto (JSON when the client prefers it) | html | json
         fail_closed: false           # env-only: block when classification fails (enforce only)
         allow_evidence_block: false  # only false in 0.1 (true is refused until the identity stage, 0.4)
-        tenant_overridable: [allow, log, block]
+        tenant_overridable: [allow, log, block]   # challenge too, once the zone opted in
         scoring: { prior: 0.05, medium_at: 0.5, high_at: 0.85 }
+        challenge:                   # 0.2: opt-in per zone (enabled: false by default)
+            enabled: false
+            fallback: log            # log | block: requests that cannot show the interstitial
+            status: 403              # 403 | 429
+        evidence_action: ~           # log | challenge; null: challenge when challenge.enabled, else log
         rules: []
     default:                         # optional: requests no zone matched (off when not declared)
         mode: observe
@@ -142,6 +200,28 @@ Checked before the zone rules: a match allows the request (`reason_code: allowli
 by default (`operator_groups: [search_engine]`); set `operator_groups: []` to treat them like any crawler.
 `cidrs` broader than /8 (IPv4) or /16 (IPv6) are refused.
 
+### Database allow entries
+
+`allowlist.database: true` adds entries managed in the admin pages and with `nowo:ai-guard:allowlist:*`, checked
+after the configured allowlist and never for a spoofed claim:
+
+| Kind | Value | Matches |
+| --- | --- | --- |
+| `prefix` | an address; stored only as HMAC-SHA256 of its /24 (IPv4) or /48 (IPv6) under `prefix_key_secret` | any verdict from that network |
+| `operator` | a catalog operator id | verified claims of that operator |
+| `cidr` | a network no wider than /8 or /16 | any verdict from that network |
+
+Each entry has an optional zone and tenant, a reason, an expiry of 1 to `max_days` days, and a version (a revoke
+shown at an older version is refused). One entry per kind, value, zone and tenant can be in force.
+
+The request path never queries the database: each node reads `snapshot_path`, written atomically after every change
+made on the node and by `nowo:ai-guard:allowlist:compile` (schedule it every minute on every node so changes made
+elsewhere and expiries arrive). Workers check the file stamp every `catalog.refresh_seconds`, read the file again at
+least every 60 seconds whatever the stamp (a new file can get back an old one's inode, mtime second and size), and
+keep the last good snapshot when the file is broken. The file is written with mode 0640 whatever the umask: the web
+server and the user that runs the compile command must share its group. The build fails when `prefix_key_secret` is a literal shorter than 32 bytes; an
+environment value is checked when the first prefix entry is created or matched.
+
 ## Evidence scoring
 
 Requests that no catalog token explains are scored: `score = sigmoid(logit(prior) + Σ weights)`, where only the
@@ -153,9 +233,37 @@ Built-in evidence: `UA_CONFLICT` (tokens of two operators); your detectors add m
 
 The catalog data is read from the `nowo-tech/ai-crawler-catalog` package (or `catalog.file`). Ranges accepted by a
 sync or an import are written atomically to `snapshot_path`; each worker re-reads it when its stamp changes (checked at
-most every `refresh_seconds`). Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
+most every `refresh_seconds`) and at least every 60 seconds whatever the stamp. Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
 is refused when it is empty, has a network broader than /8 (IPv4) or /16 (IPv6), or changes its prefix count by more
 than `max_change_ratio`.
+
+## Rate-limit counters
+
+The verify endpoint (`challenge.rate_limit`) and the appeal form (`appeals.rate_limit`) count in a PSR-6 pool under
+keyed hashes (no address). Every new client network adds an item, so give them a dedicated pool that drops expired
+items and is shared by every node: Redis (keys expire with their TTL) or, on a single node, APCu. Avoid the default
+`cache.app` when it is a filesystem pool: expired items stay on disk until `cache:pool:prune`.
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.ai_guard_rate_limiter:
+                adapter: cache.adapter.redis   # or cache.adapter.apcu on a single node
+                default_lifetime: 3600
+nowo_ai_guard:
+    challenge:
+        rate_limit: { cache_pool: cache.ai_guard_rate_limiter }
+    appeals:
+        rate_limit: { cache_pool: cache.ai_guard_rate_limiter }
+```
+
+`challenge.rate_limit.global_per_minute` caps the verify attempts of the whole site and counts before the per-network
+limit, so an attacker rotating networks (IPv6 /48s) cannot get past it and creates at most that many counters a
+minute; while it refuses, visitors who already hold a pass are not affected. The appeal form checks the per-network
+limit first and counts the per-reference and site limits only for posts with a valid link, form token and proof of
+work. The proof-of-work bundle's challenge endpoint (`/_nowo/altcha/challenge`) is not limited by this bundle; see
+[SECURITY.md](SECURITY.md#limits-dos-and-timeouts).
 
 ## Decisions and retention
 
@@ -187,9 +295,22 @@ screen) through `config_provider`; everything else is configuration only (env-on
 | `decisions.event_sample_rate` | float 0..1 | `0.01` |
 | `retention.decisions_days` | int 1..365 | `30` |
 | `retention.aggregates_days` | int 1..3650 | `400` |
+| `retention.allow_entries_days` | int 1..365 | `90` |
+| `challenge.pass_ttl` | int 60..86400 | `1800` |
+| `appeals.collect_contact` | bool | `false` |
+| `appeals.allow_days` | int 1..365 | `30` |
+| `retention.appeals_days` | int 1..365 | `90` |
 
 Values are clamped. The provider is called on every classified request: it must answer from memory (cache what it
 reads; no query on the hot path). If it throws, the request is allowed and the error logged.
+
+Since 0.2 the bundle can read and write them through `nowo-tech/runtime-setting-contract` itself: set
+`runtime.<setting>.source` to `db` or `db_then_env` (default `env`: the configured value only) and register the
+contract's bundle with a source (and a writer to change values from the pages). The contract memoises per request
+and checks its version token every `version_ttl` seconds, so a change reaches every worker within that time without a
+query per request. `on_error: fallback` (default) keeps the configured value when the source fails. `config_provider`
+still replaces all of this. Without a writer the settings and zone mode pages are read-only (Q-AG2-10) and say how to
+change the values.
 
 ## Host ports
 
@@ -200,3 +321,67 @@ reads; no query on the hot path). If it throws, the request is allowed and the e
 | `tenant_policy_provider` | `Domain\Port\TenantPolicyProviderInterface` | the instance policy for every tenant |
 
 See [USAGE.md](USAGE.md#tenants).
+
+## Admin pages
+
+`ui.enabled: true` registers the admin pages under `ui.path_prefix` (overview, decisions, decision, zones, zone,
+settings, catalog, and with `allowlist.database` the allowlist); import them once with `resource: .` and `type: nowo_ai_guard` in your routes. The build fails without
+UiKit, FormKit, TwigBundle, SecurityBundle (unless `security.allow_unauthenticated`), `framework.form`, the
+translator or `framework.csrf_protection`.
+
+Access (REQ-UI-002): every page asks `AiGuardAccessCheckerInterface::can(actor, action, tenant)` and then dispatches
+`nowo_ai_guard.access_check` (`AiGuardAccessCheckEvent`: `grant()` / `deny()`, with the actor, the action, the tenant
+and the record id). The default checker grants view actions to `security.access_roles` and change actions to
+`security.manage_roles` (role hierarchy applied); role holders are instance admins and see every tenant. To scope
+admins to a tenant, set `security.access_checker` to your checker or listen to the event: the decision page passes the
+decision's tenant, the list the tenant of its filter. Nobody signed in is denied unless `allow_unauthenticated`
+(actor `anonymous`, no roles; with `access_checker: allow_all` everybody passes — demos only). Protect the prefix with
+your firewall as well.
+
+Changes (new and revoked allow entries, zone modes, settings) need `security.manage_roles`, post a CSRF token, are
+refused when the value changed since the form was shown, and are checked again with the tenant of the entry. They
+open in deferred dialogs (UiKit remote form dialog); the same URLs serve full pages without JavaScript. Every change is
+recorded with its actor: see [the audit trail](USAGE.md#audit-trail).
+
+## Challenge
+
+A zone opts in with `challenge.enabled: true` (Q-AG2-1); `challenge.secret` is then required. In that zone:
+
+- `challenge` is valid in `rules`, `default_action` and `tenant_overridable` (anywhere else it fails the build);
+- an evidence-only verdict that a rule would block becomes a challenge (`evidence_action`, `log` to keep 0.1);
+- a rule with `action: challenge` that only matches verified classes (`verified: true`, or only `verified_bot` /
+  `verified_agent`) fails the build: verified operators are never challenged.
+
+At run time, only in `enforce` (`observe` records `would_action: challenge`): a request with a valid pass for the zone
+is allowed (`challenge_passed`); a `GET` or `HEAD` that answers HTML (`response: html`, or `auto` when the client does
+not prefer JSON) gets the interstitial; anything else gets `challenge.fallback`. A verified bot is logged
+(`verified_no_challenge`), a spoofed claim blocked (`challenge_refused`).
+
+The pass is bound to the client's /24 or /48 network, the User-Agent and the zones, and lasts `challenge.pass_ttl`
+(Q-AG2-5). To rotate the key, deploy the new secret under a new `key_id` and move the old one to `previous`; remove it
+once `pass_ttl` has passed.
+
+With `provider: altcha` the build also needs the proof-of-work form bundle (Q-AG2-2), its replay protection
+(`nowo_altcha_type.replay_protection.enabled`, the default) and `symfony/asset`; `symfony/rate-limiter` is needed with
+any provider. Use a shared cache pool and `symfony/lock` for the proof-of-work bundle on several nodes
+(`replay_protection.require_lock: true`), so a solution cannot be used twice on two nodes.
+
+## Appeals
+
+With `appeals.enabled: true` the 403 page and the challenge page link to `{appeals.path}/{reference}?t=<token>`; the
+JSON 403 body carries the same link as `appeal`. The token signs the reference and the time the page was shown, so
+the form opens only within `retention.decisions_days`. The build fails without `allowlist.database: true` (an approval
+creates a database allow entry), TwigBundle, `symfony/form`, `symfony/rate-limiter` or the challenge provider (the
+proof-of-work form bundle with `challenge.provider: altcha`, its replay protection and `symfony/asset`).
+
+A submission is refused (in this order) over the hourly limit of its network, without a valid link token, without
+the form token of the page (signed with the reference and the visitor's /24 or /48, one hour) or from another site,
+without a valid single-use proof of work, over the hourly limits of the reference or the site (counted only here, so
+junk posts cannot use them up), with an empty or too long message or an invalid contact, and while `max_open` appeals
+are open. One appeal per reference is
+open at a time: later submissions are merged into it (`submissions` counts them). Every key and counter is an HMAC
+under `allowlist.prefix_key_secret`.
+
+The review pages are under `ui.path_prefix` (`/appeals`); deciding needs `security.manage_roles` (instance admins,
+Q-AG2-9) and a host checker sees `appeals.view`, `appeal.view` and `appeal.decide` with the appeal's tenant. When the
+appellant's network is not the decision's (for example a shared link), the approve form starts with "allow" unchecked.

@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection;
 
 use Nowo\AiCrawlerCatalog\AiCrawlerCatalog;
+use Nowo\AiGuardBundle\Application\Admin\OverviewReport;
 use Nowo\AiGuardBundle\Application\Catalog\CatalogStatus;
 use Nowo\AiGuardBundle\Application\Catalog\CatalogSync;
 use Nowo\AiGuardBundle\Application\Catalog\PlausibilityGate;
 use Nowo\AiGuardBundle\Application\Catalog\RangesParser;
 use Nowo\AiGuardBundle\Application\DecisionRecordFactory;
 use Nowo\AiGuardBundle\Application\GuardRequest;
+use Nowo\AiGuardBundle\Application\Policy\AllowlistManager;
+use Nowo\AiGuardBundle\Application\Policy\AllowPrefixKey;
+use Nowo\AiGuardBundle\Application\Policy\SettingsManager;
 use Nowo\AiGuardBundle\Application\PolicyEvaluator;
 use Nowo\AiGuardBundle\Application\Purger;
 use Nowo\AiGuardBundle\Application\RequestClassifier;
@@ -22,10 +26,16 @@ use Nowo\AiGuardBundle\Domain\Exception\AiGuardException;
 use Nowo\AiGuardBundle\Domain\Model\AiGuardSettings;
 use Nowo\AiGuardBundle\Domain\Model\Mode;
 use Nowo\AiGuardBundle\Domain\Policy\PolicySet;
+use Nowo\AiGuardBundle\Domain\Port\ActorResolverInterface;
+use Nowo\AiGuardBundle\Domain\Port\AiGuardAccessCheckerInterface;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\AllowEntriesStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\AllowSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogStateStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\DecisionReaderInterface;
+use Nowo\AiGuardBundle\Domain\Port\DecisionReferenceBackfillInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionSinkInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\DetectorInterface;
@@ -40,6 +50,7 @@ use Nowo\AiGuardBundle\Infrastructure\Catalog\JsonFileRangesStore;
 use Nowo\AiGuardBundle\Infrastructure\Catalog\PackageCatalogData;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalCatalogStateStore;
+use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionReader;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionStore;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalWriteRunner;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\TableNames;
@@ -48,28 +59,48 @@ use Nowo\AiGuardBundle\Infrastructure\Http\GuardedRangesFetcher;
 use Nowo\AiGuardBundle\Infrastructure\Support\DisabledRangesFetcher;
 use Nowo\AiGuardBundle\Infrastructure\Support\InstanceTenantPolicy;
 use Nowo\AiGuardBundle\Infrastructure\Support\NullCatalogStateStore;
+use Nowo\AiGuardBundle\Infrastructure\Support\NullDecisionReader;
 use Nowo\AiGuardBundle\Infrastructure\Support\NullDecisionSink;
 use Nowo\AiGuardBundle\Infrastructure\Support\NullDecisionStore;
 use Nowo\AiGuardBundle\Infrastructure\Support\StaticConfigProvider;
 use Nowo\AiGuardBundle\Infrastructure\Support\StoreDecisionSink;
 use Nowo\AiGuardBundle\Infrastructure\Support\UuidIdGenerator;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Attribute\AsAiGuardDetector;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\BackfillReferenceCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\CatalogImportCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\CatalogStatusCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\CatalogSyncCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\ClassifyCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\PurgeCommand;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\AdminController;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\PolicyController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGuardZonePass;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\AllowEntryFilterType;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\AllowEntryType;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\ConfirmChangeType;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\DecisionFilterType;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\BlockedResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Routing\AiGuardRouteLoader;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Security\AiGuardGuard;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Security\AllowAllAccessChecker;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Security\ConfigurableAiGuardAccessChecker;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\View\AdminPages;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\View\PolicyPages;
 use Nowo\CorrelationContract\CorrelationIdProviderInterface;
+use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuardInterface;
 use Nowo\OutboundUrlGuardBundle\NowoOutboundUrlGuardBundle;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 use Nowo\TransactionDoctrine\WriteUnit\WriteUnit;
 use Nowo\TransactionDoctrine\WriteUnit\WriteUnitPolicy;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
+use Nowo\UiKitBundle\NowoUiKitBundle;
 use ReflectionClass;
+use Symfony\Bundle\SecurityBundle\SecurityBundle;
+use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
@@ -101,7 +132,9 @@ use const PHP_URL_HOST;
  * @phpstan-import-type AllowlistConfig from PolicyFactory
  *
  * @phpstan-type CatalogConfig array{file: ?string, snapshot_path: string, max_age_days: int, refresh_seconds: int, outbound: array{enabled: bool, hosts: list<string>, timeout: float, max_bytes: int, max_change_ratio: float}}
- * @phpstan-type Config array{enabled: bool, mode: string, exempt_paths: list<string>, zones: array<string, ZoneConfig>, allowlist: AllowlistConfig, evidence_weights: array<string, float>, config_provider: ?string, tenant_resolver: ?string, tenant_policy_provider: ?string, catalog: CatalogConfig, decisions: array{store: string, transport: string, sample_rate: float, event_sample_rate: float}, retention: array{decisions_days: int, aggregates_days: int, catalog_states_per_source: int}, privacy: array{ip_hash_secret: string, store_ua_excerpt: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, write_unit: array{max_attempts: int}}
+ * @phpstan-type UiConfig array{enabled: bool, path_prefix: string, layout: ?string, per_page: int}
+ * @phpstan-type SecurityConfig array{access_roles: list<string>, manage_roles: list<string>, access_checker: ?string, allow_unauthenticated: bool}
+ * @phpstan-type Config array{enabled: bool, mode: string, exempt_paths: list<string>, zones: array<string, ZoneConfig>, allowlist: AllowlistConfig, evidence_weights: array<string, float>, config_provider: ?string, tenant_resolver: ?string, tenant_policy_provider: ?string, catalog: CatalogConfig, decisions: array{store: string, transport: string, sample_rate: float, event_sample_rate: float}, retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int, catalog_states_per_source: int, appeals_days: int}, privacy: array{ip_hash_secret: string, store_ua_excerpt: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, write_unit: array{max_attempts: int}, ui: UiConfig, security: SecurityConfig, audit: array{auditkit: bool, sink: ?string, log_level: string}, challenge: array{pass_ttl: int, path: string, provider: string}, appeals: array{enabled: bool, collect_contact: bool, allow_days: int}, runtime: array<string, array{source: string, key: string, on_error: string, provider?: string|null}>}
  */
 final class ServiceDefinitions
 {
@@ -112,7 +145,7 @@ final class ServiceDefinitions
     public const DETECTOR_TAG = 'nowo_ai_guard.detector';
 
     /** Console commands. */
-    private const COMMANDS = [CatalogSyncCommand::class, CatalogStatusCommand::class, CatalogImportCommand::class, ClassifyCommand::class, PurgeCommand::class];
+    private const COMMANDS = [CatalogSyncCommand::class, CatalogStatusCommand::class, CatalogImportCommand::class, ClassifyCommand::class, PurgeCommand::class, BackfillReferenceCommand::class];
 
     /**
      * Registers the services.
@@ -127,7 +160,7 @@ final class ServiceDefinitions
         $clock  = new Reference('clock');
         $events = new Reference('event_dispatcher');
         $logger = new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE);
-        $policy = [$config['zones'], $config['exempt_paths'], $config['allowlist'], [], $config['evidence_weights']];
+        $policy = [$config['zones'], [...$config['exempt_paths'], ...ChallengeDefinitions::exemptPaths($config), ...AppealDefinitions::exemptPaths($config)], $config['allowlist'], [], $config['evidence_weights']];
         try {
             PolicyFactory::create(...$policy);
         } catch (AiGuardException $exception) {
@@ -146,12 +179,19 @@ final class ServiceDefinitions
             $config['decisions']['event_sample_rate'],
             $config['retention']['decisions_days'],
             $config['retention']['aggregates_days'],
+            $config['retention']['allow_entries_days'],
+            $config['challenge']['pass_ttl'],
+            $config['appeals']['collect_contact'],
+            $config['appeals']['allow_days'],
+            $config['retention']['appeals_days'],
         ]));
         $container->setDefinition(StaticConfigProvider::class, new Definition(StaticConfigProvider::class, [new Reference(AiGuardSettings::class)]));
         $container->setAlias(AiGuardConfigProviderInterface::class, $config['config_provider'] ?? StaticConfigProvider::class);
 
         self::catalog($container, $config['catalog'], $config['retention']['catalog_states_per_source'], $clock, $events, $logger);
         self::storage($container, $config, $clock);
+        PolicyDefinitions::register($container, $config, $clock, $events, $logger);
+        $allowEntries = $config['allowlist']['database'] ?? false;
 
         $container->registerForAutoconfiguration(DetectorInterface::class)->addTag(self::DETECTOR_TAG);
         $container->registerAttributeForAutoconfiguration(AsAiGuardDetector::class, static function (ChildDefinition $definition, AsAiGuardDetector $attribute): void {
@@ -185,18 +225,28 @@ final class ServiceDefinitions
             $events,
             $clock,
         ]))->setArgument('$logger', $logger)->setArgument('$fallback', new Reference(AiGuardSettings::class))->addTag('monolog.logger', ['channel' => 'ai_guard'])->setPublic(true));
+        if ($allowEntries) {
+            $container->getDefinition(GuardRequest::class)
+                ->setArgument('$allowEntries', new Reference(AllowSnapshotProviderInterface::class))
+                ->setArgument('$prefixKeys', new Reference(AllowPrefixKey::class));
+        }
 
-        $container->setDefinition(Purger::class, new Definition(Purger::class, [
+        $container->setDefinition(Purger::class, (new Definition(Purger::class, [
             new Reference(DecisionStoreInterface::class),
             new Reference(CatalogStateStoreInterface::class),
             new Reference(AiGuardConfigProviderInterface::class),
             $clock,
             $config['retention']['catalog_states_per_source'],
-        ]));
+            $allowEntries ? new Reference(AllowEntriesStoreInterface::class) : null,
+            new Reference(AiGuardSettings::class),
+        ]))->setArgument('$logger', $logger)->addTag('monolog.logger', ['channel' => 'ai_guard']));
 
         if ($config['enabled']) {
             self::http($container, $logger);
         }
+        ChallengeDefinitions::register($container, $config, $clock, $events, $logger);
+        self::ui($container, $config['ui'], $config['security'], array_keys($config['zones']), $clock, $allowEntries);
+        AppealDefinitions::register($container, $config, $clock, $events, $logger);
         foreach (self::COMMANDS as $command) {
             $definition = (new Definition($command))->setAutowired(true)->addTag('console.command', ['command' => self::commandName($command)]);
             if ($command === CatalogImportCommand::class) {
@@ -209,9 +259,9 @@ final class ServiceDefinitions
     /**
      * The settings from the configuration (container factory).
      */
-    public static function settings(string $mode, float $sampleRate, float $eventSampleRate, int $decisionsDays, int $aggregatesDays): AiGuardSettings
+    public static function settings(string $mode, float $sampleRate, float $eventSampleRate, int $decisionsDays, int $aggregatesDays, int $allowEntriesDays = 90, int $passTtl = 1800, bool $collectContact = false, int $appealAllowDays = 30, int $appealsDays = 90): AiGuardSettings
     {
-        return new AiGuardSettings(Mode::from($mode), [], $sampleRate, $eventSampleRate, $decisionsDays, $aggregatesDays);
+        return new AiGuardSettings(Mode::from($mode), [], $sampleRate, $eventSampleRate, $decisionsDays, $aggregatesDays, $allowEntriesDays, $passTtl, $collectContact, $appealAllowDays, $appealsDays);
     }
 
     /**
@@ -316,6 +366,9 @@ final class ServiceDefinitions
         if ($config['decisions']['store'] === 'none') {
             $container->setDefinition(NullDecisionStore::class, new Definition(NullDecisionStore::class));
             $container->setAlias(DecisionStoreInterface::class, NullDecisionStore::class);
+            $container->setAlias(DecisionReferenceBackfillInterface::class, NullDecisionStore::class);
+            $container->setDefinition(NullDecisionReader::class, new Definition(NullDecisionReader::class));
+            $container->setAlias(DecisionReaderInterface::class, NullDecisionReader::class);
             $container->setDefinition(NullCatalogStateStore::class, new Definition(NullCatalogStateStore::class));
             $container->setAlias(CatalogStateStoreInterface::class, NullCatalogStateStore::class);
             $container->setDefinition(NullDecisionSink::class, new Definition(NullDecisionSink::class));
@@ -344,6 +397,9 @@ final class ServiceDefinitions
         $container->setAlias(WriteRunnerInterface::class, DbalWriteRunner::class);
         $container->setDefinition(DbalDecisionStore::class, new Definition(DbalDecisionStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(WriteRunnerInterface::class)]))->setPublic(true);
         $container->setAlias(DecisionStoreInterface::class, DbalDecisionStore::class);
+        $container->setAlias(DecisionReferenceBackfillInterface::class, DbalDecisionStore::class);
+        $container->setDefinition(DbalDecisionReader::class, new Definition(DbalDecisionReader::class, [new Reference($p . 'connection'), new Reference(TableNames::class)]));
+        $container->setAlias(DecisionReaderInterface::class, DbalDecisionReader::class);
         $container->setDefinition(DbalCatalogStateStore::class, new Definition(DbalCatalogStateStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(WriteRunnerInterface::class), new Reference(IdGeneratorInterface::class)]));
         $container->setAlias(CatalogStateStoreInterface::class, DbalCatalogStateStore::class);
         $container->setDefinition(SchemaMetadataListener::class, (new Definition(SchemaMetadataListener::class, [$doctrine['table_prefix']]))
@@ -359,6 +415,88 @@ final class ServiceDefinitions
         }
         $container->setDefinition(StoreDecisionSink::class, new Definition(StoreDecisionSink::class, [new Reference(DecisionStoreInterface::class)]));
         $container->setAlias(DecisionSinkInterface::class, StoreDecisionSink::class);
+    }
+
+    /**
+     * The admin pages (`ui.enabled`): route loader, guard and checker (house access pattern), view builder,
+     * controller. The route loader is always registered, so a host importing the routes with the pages off gets none.
+     *
+     * @param UiConfig $ui
+     * @param SecurityConfig $security
+     * @param list<string> $zones
+     *
+     * @throws InvalidArgumentException when a required bundle is missing
+     */
+    private static function ui(ContainerBuilder $container, array $ui, array $security, array $zones, Reference $clock, bool $allowEntries = false): void
+    {
+        $container->setParameter(self::P . 'ui.enabled', $ui['enabled']);
+        $container->setDefinition(AiGuardRouteLoader::class, (new Definition(AiGuardRouteLoader::class, [$ui['enabled'] ? $ui['path_prefix'] : null, '%kernel.environment%', $allowEntries, '%' . ChallengeDefinitions::PATH_PARAMETER . '%']))->addTag('routing.loader'));
+        if (!$ui['enabled']) {
+            return;
+        }
+        $container->setParameter(self::P . 'ui.path_prefix', $ui['path_prefix']);
+        $container->setParameter(self::P . 'security.allow_unauthenticated', $security['allow_unauthenticated']);
+        $bundles  = $container->hasParameter('kernel.bundles') ? $container->getParameter('kernel.bundles') : [];
+        $bundles  = is_array($bundles) ? $bundles : [];
+        $required = ['NowoUiKitBundle (nowo-tech/ui-kit-bundle)' => NowoUiKitBundle::class, 'NowoFormKitBundle (nowo-tech/form-kit-bundle)' => NowoFormKitBundle::class, 'TwigBundle (symfony/twig-bundle)' => TwigBundle::class];
+        if (!$security['allow_unauthenticated']) {
+            $required['SecurityBundle (symfony/security-bundle)'] = SecurityBundle::class;
+        }
+        foreach ($required as $name => $class) {
+            if (!in_array($class, $bundles, true)) {
+                throw new InvalidArgumentException(sprintf('nowo_ai_guard.ui.enabled: register %s, or set ui.enabled: false.', $name));
+            }
+        }
+
+        $container->setDefinition(ConfigurableAiGuardAccessChecker::class, new Definition(ConfigurableAiGuardAccessChecker::class, [$security['access_roles'], $security['manage_roles']]));
+        $container->setDefinition(AllowAllAccessChecker::class, new Definition(AllowAllAccessChecker::class));
+        $checker = $security['access_checker'] ?? ConfigurableAiGuardAccessChecker::class;
+        $container->setAlias(AiGuardAccessCheckerInterface::class, $checker === ConfigurationTree::ALLOW_ALL ? AllowAllAccessChecker::class : $checker);
+        $container->setDefinition(SecurityActorResolver::class, new Definition(SecurityActorResolver::class, [
+            new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            new Reference('security.role_hierarchy', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]));
+        $container->setAlias(ActorResolverInterface::class, SecurityActorResolver::class);
+        $container->setDefinition(AiGuardGuard::class, new Definition(AiGuardGuard::class, [
+            new Reference(AiGuardAccessCheckerInterface::class),
+            new Reference(ActorResolverInterface::class),
+            new Reference('event_dispatcher'),
+            $security['allow_unauthenticated'],
+        ]))->setPublic(true);
+        $container->setDefinition(DecisionFilterType::class, (new Definition(DecisionFilterType::class))->addTag('form.type'));
+        $container->setDefinition(OverviewReport::class, new Definition(OverviewReport::class, [new Reference(DecisionReaderInterface::class), $clock]));
+        $container->setDefinition(AdminPages::class, new Definition(AdminPages::class, [new Reference('router'), $ui['layout'], $allowEntries]));
+        foreach ([AllowEntryType::class, AllowEntryFilterType::class, ConfirmChangeType::class] as $type) {
+            $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
+        }
+        $container->setDefinition(PolicyPages::class, new Definition(PolicyPages::class, [new Reference('router'), new Reference(AdminPages::class), new Reference('translator'), $ui['layout']]));
+        $container->setDefinition(PolicyController::class, (new Definition(PolicyController::class, [
+            new Reference(AiGuardGuard::class),
+            new Reference(SettingsManager::class),
+            new Reference(PolicySet::class),
+            new Reference(PolicyPages::class),
+            new Reference('twig'),
+            new Reference('form.factory'),
+            new Reference('translator'),
+            new Reference(RemoteDialogResponder::class),
+            new Reference('router'),
+            $clock,
+            $allowEntries ? new Reference(AllowlistManager::class) : null,
+            $allowEntries ? new Reference(AllowEntriesStoreInterface::class) : null,
+            $ui['per_page'],
+        ]))->addTag('controller.service_arguments')->setPublic(true));
+        $container->setDefinition(AdminController::class, (new Definition(AdminController::class, [
+            new Reference(AiGuardGuard::class),
+            new Reference(DecisionReaderInterface::class),
+            new Reference(OverviewReport::class),
+            new Reference(CatalogStatus::class),
+            new Reference(AdminPages::class),
+            new Reference('twig'),
+            new Reference('form.factory'),
+            new Reference('translator'),
+            $zones,
+            $ui['per_page'],
+        ]))->addTag('controller.service_arguments')->setPublic(true));
     }
 
     /**
@@ -389,7 +527,7 @@ final class ServiceDefinitions
      *
      * @param class-string $command
      */
-    private static function commandName(string $command): string
+    public static function commandName(string $command): string
     {
         return (new ReflectionClass($command))->getAttributes(AsCommand::class)[0]->newInstance()->name;
     }

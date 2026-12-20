@@ -1,0 +1,27 @@
+{# AI Guard appeal queue (UiKit list scaffold, keyset pager). Variables: page (View\ListPage), warnings (rules whose appeals were accepted more than 20 % of the time in 7 days: {rule, approved, resolved, percent}), next_cursor, query. #}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+
+{% block nowo_ui_list_filters %}
+    {% if warnings is not empty %}
+        <div class="{{ nowo_ui_class('flash_warning', page.bundle) }}" role="status" data-testid="ai-guard-appeal-warnings">
+            <p>{{ 'ai_guard.admin.appeals.warning'|trans({}, 'NowoAiGuardBundle') }}</p>
+            <ul>
+                {% for warning in warnings %}
+                    <li data-rule="{{ warning.rule }}">{{ 'ai_guard.admin.appeals.warning_rule'|trans({'%rule%': warning.rule, '%approved%': warning.approved, '%resolved%': warning.resolved, '%percent%': warning.percent}, 'NowoAiGuardBundle') }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+    {{ parent() }}
+{% endblock %}
+
+{% block nowo_ui_list_after %}
+    {{ include(nowo_ui_partial('keyset_pager', page.bundle), {
+        next_cursor: next_cursor,
+        route: 'nowo_ai_guard_appeals',
+        route_params: {},
+        query: query,
+        testid: 'ai-guard-appeals-pager',
+        bundle: page.bundle,
+    }, false) }}
+{% endblock %}

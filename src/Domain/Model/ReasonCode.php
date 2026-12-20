@@ -33,4 +33,16 @@ enum ReasonCode: string
 
     /** Classification failed; the request was allowed (fail-open). */
     case FailOpen = 'fail_open';
+
+    /** The policy asked for a challenge and the request carried a valid pass for the zone (0.2). */
+    case ChallengePassed = 'challenge_passed';
+
+    /** The policy asked for a challenge, but the request cannot show the interstitial (not an HTML GET / HEAD): the zone's `challenge.fallback` applies. */
+    case ChallengeFallback = 'challenge_fallback';
+
+    /** The policy asked for a challenge for a verified bot or agent: verified operators are never challenged, the request is logged. */
+    case VerifiedNoChallenge = 'verified_no_challenge';
+
+    /** The policy asked for a challenge for a spoofed claim: a pass can never help it, the request is blocked. */
+    case ChallengeRefused = 'challenge_refused';
 }

@@ -17,11 +17,12 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\AiGuardBundle\\Application\\'
-    # UI: the HTTP edge (listener, facts factory, blocked response), the console edge and the attributes.
+    # UI: the HTTP edge (listener, facts factory, blocked response), the console edge, the attributes and the admin
+    # pages (controller, filter form, guard and checkers, route loader, access event, view builder).
     - name: UI
       collectors:
         - type: classLike
-          value: '^Nowo\\AiGuardBundle\\Infrastructure\\Symfony\\(Http|Command|Attribute)\\'
+          value: '^Nowo\\AiGuardBundle\\Infrastructure\\Symfony\\(Http|Command|Attribute|Controller|Form|Security|Routing|Event|View)\\'
     # DependencyInjection: the composition root (bundle class, configuration tree, policy factory, pass).
     - name: DependencyInjection
       collectors:
@@ -84,6 +85,30 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Twig\\'
+    # House UI bundles of the admin pages (optional dependencies, ui.enabled).
+    - name: UiKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\UiKitBundle\\'
+    - name: FormKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\FormKitBundle\\'
+    # Runtime settings contract (0.2 S2: the settings writer and the runtime config provider) and the audit bundle
+    # (optional action-log bridge).
+    - name: RuntimeSettingContract
+      collectors:
+        - type: classLike
+          value: '^Nowo\\RuntimeSettingContract\\'
+    - name: AuditKit
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AuditKitBundle\\'
+    # The proof-of-work form bundle (0.2 S3: the default challenge provider, optional dependency).
+    - name: Altcha
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AltchaTypeBundle\\'
   ruleset:
     Domain:
       - Psr
@@ -110,11 +135,16 @@ deptrac:
       - SymfonyContracts
       - Symfony
       - Twig
+      - UiKit
+      - FormKit
     Bridge:
       - Domain
       - Application
       - Psr
       - Symfony
+      - RuntimeSettingContract
+      - AuditKit
+      - Altcha
     DependencyInjection:
       - Domain
       - Application
@@ -130,5 +160,9 @@ deptrac:
       - TransactionDoctrine
       - OutboundUrlGuard
       - Catalog
+      - UiKit
+      - FormKit
+      - RuntimeSettingContract
+      - Altcha
   # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
   skip_violations: {}

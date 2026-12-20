@@ -14,6 +14,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'ai_guard_decision')]
 #[ORM\Index(name: 'ai_guard_decision_created_idx', columns: ['created_at'])]
 #[ORM\Index(name: 'ai_guard_decision_zone_idx', columns: ['zone', 'created_at'])]
+#[ORM\Index(name: 'ai_guard_decision_reference_idx', columns: ['reference'])]
 class AiGuardDecision
 {
     /**
@@ -63,6 +64,8 @@ class AiGuardDecision
         public readonly ?string $correlationId,
         #[ORM\Column(name: 'catalog_version', type: 'string', length: 64)]
         public readonly string $catalogVersion,
+        #[ORM\Column(name: 'reference', type: 'string', length: 10, nullable: true, options: ['fixed' => true])]
+        public readonly ?string $reference = null,
     ) {
     }
 }

@@ -1,0 +1,16 @@
+{#- The 7-day "would" preview of a zone mode change: decisions of the zone in the last 7 days and, per action, how many
+    the mode would have changed (from the stored would-action). Variables: preview {hits: int, would: {action: hits}},
+    bundle. -#}
+<section class="{{ nowo_ui_class('card', bundle) }}" data-testid="ai-guard-zone-preview" aria-labelledby="ai-guard-zone-preview-title">
+    <h2 id="ai-guard-zone-preview-title">{{ 'ai_guard.admin.zones.preview'|trans({}, 'NowoAiGuardBundle') }}</h2>
+    <p>{{ 'ai_guard.admin.zones.preview_hits'|trans({'%hits%': preview.hits}, 'NowoAiGuardBundle') }}</p>
+    {% if preview.would is empty %}
+        <p data-testid="ai-guard-zone-preview-none">{{ 'ai_guard.admin.zones.preview_none'|trans({}, 'NowoAiGuardBundle') }}</p>
+    {% else %}
+        <ul>
+            {% for action, hits in preview.would %}
+                <li data-action="{{ action }}">{{ 'ai_guard.admin.zones.preview_would'|trans({'%action%': action, '%hits%': hits}, 'NowoAiGuardBundle') }}</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+</section>

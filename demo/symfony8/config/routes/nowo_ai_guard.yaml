@@ -1,0 +1,4 @@
+# The AI guard routes: here only the challenge verify endpoint (POST /_ai-guard/challenge). Import without a prefix.
+nowo_ai_guard:
+    resource: .
+    type: nowo_ai_guard

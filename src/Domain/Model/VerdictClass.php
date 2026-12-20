@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Domain\Model;
 
+use function in_array;
+
 /**
  * Who sent the request, as far as the classifier can tell (contract section 4.2). Facts (a published range, a valid
  * signature) beat claims (a User-Agent token), claims beat evidence.
@@ -48,5 +50,13 @@ enum VerdictClass: string
     public function isEvidenceOnly(): bool
     {
         return $this === self::SuspectedAutomation;
+    }
+
+    /**
+     * Whether the class names a bot or an agent (its User-Agent excerpt may be kept and shown).
+     */
+    public function isBot(): bool
+    {
+        return in_array($this, [self::VerifiedBot, self::SpoofedBot, self::DeclaredBot, self::VerifiedAgent, self::AttributedAgent], true);
     }
 }

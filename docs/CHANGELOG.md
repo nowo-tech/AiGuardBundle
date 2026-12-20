@@ -7,6 +7,118 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Read-only admin pages (`ui.enabled: false` by default; import the routes with `type: nowo_ai_guard`, prefix
+  `ui.path_prefix`, default `/admin/ai-guard`): an overview of the last 7 and 30 days from the daily aggregates (hits,
+  blocks, what observe zones would block or challenge, spoofed claims, catalog health, breakdown per zone, class and
+  action, top operators), the decision list (keyset pager, filters by zone, class, operator, action, would-action,
+  tenant and date) with the search by the reference shown on the 403 page (case-insensitive, `I` / `L` read as `1`,
+  `O` as `0`), the decision page (codes, rule, evidence, catalog version, the first 8 hex characters of the prefix
+  hash, the User-Agent excerpt only for bot classes) and the catalog status per source. UiKit scaffolds, a FormKit
+  filter form, 10 locales.
+- House access pattern for the pages (REQ-UI-002): `security.access_roles` / `manage_roles` (default `ROLE_ADMIN`),
+  `security.access_checker` (an `AiGuardAccessCheckerInterface` service, or `allow_all` for demos, which needs
+  `allow_unauthenticated: true`), the `nowo_ai_guard.access_check` event (`AiGuardAccessCheckEvent`: grant or deny,
+  per page and per decision, with the tenant of the decision or of the filter), `ActorResolverInterface` (default:
+  the signed-in user's identifier and reachable roles). The default checker treats role holders as instance admins.
+- `reference` column on `ai_guard_decision` (CHAR(10), indexed), written for every new row, and
+  `nowo:ai-guard:decisions:backfill-reference [--chunk=1000]` for rows stored before (idempotent).
+- Ports `DecisionReaderInterface` (admin reads, never on the request path) and `DecisionReferenceBackfillInterface`.
+- `ui.enabled` fails the build without UiKit, FormKit, TwigBundle, SecurityBundle (unless
+  `security.allow_unauthenticated`), forms, the translator or CSRF protection.
+- Database allow entries (`allowlist.database: false` by default; needs `decisions.store: dbal`): prefix (an
+  address, stored only as an HMAC of its /24 or /48 under `allowlist.prefix_key_secret`, at least 32 bytes, default
+  `kernel.secret`), operator (a catalog operator, verified claims only) and network (CIDR no wider than /8 or /16)
+  entries, each with a zone, a tenant, a reason, an expiry of 1 to `allowlist.max_days` (default 90) days, versioned
+  revoke and one active entry per kind, value, zone and tenant (`active_key` unique index). Spoofed claims are never
+  allowed. New table `ai_guard_allow_entry`.
+- Per-node allowlist snapshot (`allowlist.snapshot_path`): compiled atomically (temporary file and rename, a lock
+  file serialises concurrent compiles, an unchanged list is not rewritten) after every change on the node and by
+  `nowo:ai-guard:allowlist:compile`, to schedule every minute on every node. The file is written with mode 0640
+  whatever the umask. The request path reads only the file, checks its stamp every `catalog.refresh_seconds`, reads
+  it again at least every 60 seconds whatever the stamp (a new file can reuse an old one's inode, mtime and size) and
+  keeps the last good snapshot when the file is broken (worker mode safe, no database query).
+- Allowlist, zones and runtime settings pages: create and revoke entries, switch a zone's mode with a 7-day "would"
+  preview from the daily aggregates, change runtime settings. Change forms post CSRF tokens, open in deferred
+  dialogs (the same URL serves the full page without JavaScript), refuse a value changed meanwhile, need
+  `security.manage_roles` and are checked again with the tenant of the entry. Without a runtime settings writer the
+  settings and zone modes are read-only and the pages show how to change them.
+- Runtime settings through `nowo-tech/runtime-setting-contract` (new requirement): a `runtime` node with one entry
+  per setting (`mode`, `zone_modes`, `sample_rate`, `event_sample_rate`, `decisions_days`, `aggregates_days`,
+  `allow_entries_days`; `source` env by default, `on_error` fallback). With a database source the bundle reads the
+  values through the contract's resolver and writes them through its updater; `config_provider` still wins.
+- Audit trail of every policy change with its actor (`AiPolicyChanged` event; codes only, never an address): the
+  log sink (`audit.log_level`, `ai_guard` channel) by default, the audit bundle's action log when its recorder is
+  registered (`audit.auditkit`), or a host `AiGuardAuditSinkInterface` (`audit.sink`). A failing sink, snapshot
+  compile or listener keeps the change.
+- `retention.allow_entries_days` (default 90): `nowo:ai-guard:purge` also deletes expired and revoked entries past it;
+  a failing settings provider purges with the configured retention.
+- Commands `nowo:ai-guard:allowlist:compile`, `allowlist:list`, `allowlist:add` and `allowlist:revoke` (actor
+  `cli:<user>`).
+- `challenge` action (proof-of-work interstitial), opt-in per zone with `zones.<id>.challenge.enabled` (false by
+  default, nothing changes on upgrade). Valid in rules, `default_action` and `tenant_overridable` of a zone that
+  opted in; anywhere else it fails the build. In such a zone an evidence-only verdict that a rule would block becomes
+  a challenge (`evidence_action`, default `challenge` there, `log` elsewhere). Only in `enforce`: `observe` records
+  `would_action: challenge`.
+- Interstitial for `GET` / `HEAD` requests that answer HTML (status `zones.<id>.challenge.status`, 403 by default;
+  `Cache-Control: no-store, private`, `Vary: Cookie`, `X-Robots-Tag: noindex`; overridable Twig template
+  `challenge.html.twig`, 10 locales, code `AIG_003` and the decision reference). Other requests get
+  `challenge.fallback` (`log` by default, or `block`).
+- Verify endpoint `POST challenge.path` (default `/_ai-guard/challenge`, route `nowo_ai_guard_challenge` of the
+  `nowo_ai_guard` route loader, exempt from classification): rate limits for the whole site, counted first
+  (`challenge.rate_limit.global_per_minute`, 600), and per client network (`per_minute`, 30, keyed hash of the /24
+  or /48), in a cache pool (`cache_pool`: use a dedicated pool that drops expired items), single-use proof-of-work
+  verification, then a pass cookie and a 303 to the return path, which must be a same-origin path (anything else
+  goes to `/`).
+- Stateless pass cookie `__Host-aig_pass` (Secure, HttpOnly, SameSite=Lax, Path=/): HMAC-SHA256 under the env-only
+  `challenge.secret` (required, at least 32 bytes) over the zones (up to 16 per cookie), the expiry, the key id and
+  the hashes of the client's /24 or /48 and of the User-Agent, checked in constant time. Lifetime
+  `challenge.pass_ttl` (1800 s, runtime setting `challenge.pass_ttl`, 60 to 86400). Key rotation with `key_id` and
+  `previous` (previous keys are accepted, never issued). No database on the request path.
+- A pass turns only `challenge` into `allow` (reason `challenge_passed`); it never changes a block. Verified bots and
+  agents are never challenged (a challenge becomes `log`, reason `verified_no_challenge`; a challenge rule that only
+  matches verified classes fails the build); a spoofed claim asked for a challenge is blocked (`challenge_refused`).
+- Default provider: the proof-of-work form bundle (AltchaTypeBundle `^1.5.2`, profile `challenge.altcha_profile`,
+  default `ai_guard`, declared by the bundle when the host has none). A zone that enables challenge without it (and
+  without a host `challenge.provider`), without its replay protection, without `symfony/asset` or without
+  `symfony/rate-limiter` fails the build. Ports `ChallengeProviderInterface` and `PassTokenCodecInterface`.
+- Events `AiChallengeIssued` (every interstitial, ids and codes) and `AiChallengePassed` (zone and expiry).
+- Appeals (`appeals.enabled: false` by default; needs `allowlist.database: true`): the 403 page and the challenge
+  page link to a form at `appeals.path` (default `/_ai-guard/appeal/{reference}`, exempt from classification; the
+  JSON 403 body gains an `appeal` member). The link signs the reference and the time it was shown, so the form opens
+  only within `retention.decisions_days`. The message is plain text (control and bidirectional characters removed, at
+  most `appeals.message_max`, default 1000 characters) and is always printed escaped; a contact e-mail is asked only
+  with `appeals.collect_contact` (Q-AG2-6: off). Spam and abuse limits: a stateless form token signed with the
+  reference and the visitor's network (one hour; a cross-site `Origin` / `Sec-Fetch-Site` is refused), the challenge
+  provider's single-use proof of work, hourly limits per network (checked first) and per reference and for the site
+  (counted only once the link, the form token and the proof of work are valid, so junk posts cannot use up the site
+  quota) (`appeals.rate_limit`, keyed hashes in a cache pool), one open appeal per reference (later submissions are
+  merged and counted), and `appeals.max_open`. The thank-you page is the same for every reference (no oracle); a status page
+  shows the appeal sent from the visitor's own network and the admin's answer.
+- Appeal queue and review in the admin pages (instance admins, Q-AG2-9): filters, keyset pager, the rules whose
+  appeals were accepted more than 20 % of the time in the last 7 days, the appeal page (decision summary, whether the
+  appellant's network is the decision's, the message as escaped preformatted text) and approve / reject in the
+  deferred dialog with CSRF, a required answer (at most 500 characters, shown to the appellant) and the version shown
+  (a change made meanwhile is refused). Approving can create a prefix allow entry for the appellant's network
+  (source `appeal`, zone, `appeals.allow_days` capped by `allowlist.max_days`); never for a spoofed claim. When the
+  appellant's network is not the decision's, "allow" starts unchecked. Audit
+  actions `appeal.approve` / `appeal.reject`, `AiGuardAction` `appeals.view`, `appeal.view` and `appeal.decide`,
+  events `AiAppealSubmitted` and `AiAppealResolved`.
+- New table `ai_guard_appeal` (no address: the monthly prefix hash and the allow key only). `nowo:ai-guard:purge`
+  closes open appeals older than `retention.appeals_days` (default 90, runtime setting) as expired, clearing the
+  message and the contact, and deletes resolved ones after the same time.
+- Personal data operations: port `AiGuardPersonalDataInterface` (count, export, erase by contact e-mail or by tenant;
+  a tenant erasure also removes its allow entries, decisions and daily aggregates) and
+  `nowo:ai-guard:personal-data {count|export|erase} --contact=<e-mail> | --tenant=<ref>`.
+- Runtime settings `appeals.collect_contact`, `appeals.allow_days` and `retention.appeals_days`.
+
+### Fixed
+
+- The stored vendor ranges are read again at least every 60 seconds whatever the file stamp: a new ranges file that
+  reused the inode, modification second and size of an older one could leave a worker on older ranges until the next
+  change.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

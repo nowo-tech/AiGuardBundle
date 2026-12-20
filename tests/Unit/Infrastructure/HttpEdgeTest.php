@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Tests\Unit\Infrastructure;
 
 use DateTimeImmutable;
+use Nowo\AiGuardBundle\Application\Appeal\AppealKeys;
 use Nowo\AiGuardBundle\Domain\Model\Action;
 use Nowo\AiGuardBundle\Domain\Model\Band;
 use Nowo\AiGuardBundle\Domain\Model\Confidence;
@@ -19,12 +20,14 @@ use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
 use Nowo\AiGuardBundle\Domain\Model\ZoneId;
 use Nowo\AiGuardBundle\Domain\Policy\Zone;
 use Nowo\AiGuardBundle\Domain\Policy\ZoneMatcher;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AppealLinker;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\BlockedResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
 use Nowo\CorrelationContract\CorrelationId;
 use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
@@ -91,6 +94,15 @@ final class HttpEdgeTest extends TestCase
         self::assertSame(403, $body['status']);
         self::assertSame('AIG_001', self::json((string) $factory->create(Request::create('/'), $this->decision(ReasonCode::ZoneRule), $this->zone('json'))->getContent())['code']);
         self::assertStringContainsString('<html', (string) $factory->create($request, $this->decision(ReasonCode::ZoneRule), $this->zone('html'))->getContent());
+    }
+
+    #[Test]
+    public function theMinimalBlockedPageLinksToTheAppealForm(): void
+    {
+        $linker = new AppealLinker(new AppealKeys('test-prefix-key-secret-of-32-bytes-or-more'), new MockClock('2026-12-17 10:00:00', 'UTC'), '/_ai-guard/appeal');
+        $html   = (string) (new BlockedResponseFactory(null, null, $linker))->create(Request::create('/kb'), $this->decision(ReasonCode::ZoneRule), $this->zone('html'))->getContent();
+        self::assertStringContainsString('<a href="/_ai-guard/appeal/' . $this->decision(ReasonCode::ZoneRule)->id->reference() . '?t=1797501600.', $html);
+        self::assertStringContainsString('Ask for a review', $html);
     }
 
     #[Test]

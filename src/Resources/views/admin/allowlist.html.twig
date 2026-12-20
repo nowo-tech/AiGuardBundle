@@ -1,0 +1,14 @@
+{# AI Guard allow entries (UiKit list scaffold, keyset pager) with the deferred create / revoke dialog. Variables: page (View\ListPage), dialog (id), next_cursor, query. #}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+
+{% block nowo_ui_list_after %}
+    {{ include(nowo_ui_partial('keyset_pager', page.bundle), {
+        next_cursor: next_cursor,
+        route: 'nowo_ai_guard_allowlist',
+        route_params: {},
+        query: query,
+        testid: 'ai-guard-allowlist-pager',
+        bundle: page.bundle,
+    }, false) }}
+    {{ include(nowo_ui_partial('remote_form_dialog', page.bundle), {id: dialog, title: 'ai_guard.admin.allow.new'|trans({}, 'NowoAiGuardBundle'), size: 'md', bundle: page.bundle, attr: {'data-testid': 'ai-guard-policy-dialog'}}) }}
+{% endblock %}

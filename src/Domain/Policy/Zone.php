@@ -9,7 +9,9 @@ use Nowo\AiGuardBundle\Domain\Model\Mode;
 use Nowo\AiGuardBundle\Domain\Model\ZoneId;
 
 /**
- * A zone: matcher, mode and first-match rules (contract section 10.1), with its safety switches.
+ * A zone: matcher, mode and first-match rules (contract section 10.1), with its safety switches. A zone that opted in
+ * to challenges (0.2, Q-AG2-1) has a {@see ZoneChallenge}; `evidenceAction` is what an evidence-only verdict that a
+ * rule would block becomes (`log` as in 0.1, `challenge` by default once the zone opted in).
  */
 final readonly class Zone
 {
@@ -22,6 +24,8 @@ final readonly class Zone
      * @param bool $failClosed block when classification fails (env-only)
      * @param bool $allowEvidenceBlock let evidence alone block (env-only, risky)
      * @param list<Action> $tenantOverridable actions a tenant override may choose
+     * @param ZoneChallenge|null $challenge the challenge settings (null: the zone did not opt in)
+     * @param Action $evidenceAction `log` or `challenge` (an evidence-only verdict a rule would block)
      */
     public function __construct(
         public ZoneId $id,
@@ -34,6 +38,8 @@ final readonly class Zone
         public bool $allowEvidenceBlock = false,
         public array $tenantOverridable = [Action::Allow, Action::Log, Action::Block],
         public Scoring $scoring = new Scoring(),
+        public ?ZoneChallenge $challenge = null,
+        public Action $evidenceAction = Action::Log,
     ) {
     }
 
@@ -42,6 +48,6 @@ final readonly class Zone
      */
     public function withMode(Mode $mode): self
     {
-        return new self($this->id, $this->matcher, $mode, $this->rules, $this->defaultAction, $this->response, $this->failClosed, $this->allowEvidenceBlock, $this->tenantOverridable, $this->scoring);
+        return new self($this->id, $this->matcher, $mode, $this->rules, $this->defaultAction, $this->response, $this->failClosed, $this->allowEvidenceBlock, $this->tenantOverridable, $this->scoring, $this->challenge, $this->evidenceAction);
     }
 }

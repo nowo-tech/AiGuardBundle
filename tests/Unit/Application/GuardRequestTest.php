@@ -36,6 +36,9 @@ use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantResolverInterface;
 use Nowo\AiGuardBundle\Infrastructure\Support\InstanceTenantPolicy;
 use Nowo\AiGuardBundle\Infrastructure\Support\StaticConfigProvider;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\RecordingLogger;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ThrowingConfigProvider;
+use Nowo\AiGuardBundle\Tests\Support\InMemoryAllowEntries;
 use Nowo\AiGuardBundle\Tests\Support\InMemoryStateStore;
 use Nowo\AiGuardBundle\Tests\Support\Make;
 use Nowo\AiGuardBundle\Tests\Support\RecordingDecisionStore;
@@ -235,9 +238,21 @@ final class GuardRequestTest extends TestCase
         $store  = new RecordingDecisionStore();
         $states = new InMemoryStateStore();
         $counts = (new Purger($store, $states, new StaticConfigProvider(new AiGuardSettings(decisionsRetentionDays: 30, aggregatesRetentionDays: 400)), new MockClock(Make::NOW), 7))->purge();
-        self::assertSame(['decisions' => 3, 'aggregates' => 2, 'catalog_states' => 0], $counts);
+        self::assertSame(['decisions' => 3, 'aggregates' => 2, 'catalog_states' => 0, 'allow_entries' => 0, 'appeals_expired' => 0, 'appeals' => 0], $counts);
         self::assertSame(['decisions<2026-11-17', 'aggregates<2025-11-12'], $store->purges);
         self::assertSame(7, $states->trimmedTo);
+    }
+
+    #[Test]
+    public function aFailingSettingsProviderPurgesWithTheConfiguredRetention(): void
+    {
+        $store   = new RecordingDecisionStore();
+        $logger  = new RecordingLogger();
+        $entries = new InMemoryAllowEntries();
+        $counts  = (new Purger($store, new InMemoryStateStore(), new ThrowingConfigProvider(), new MockClock(Make::NOW), 7, $entries, new AiGuardSettings(decisionsRetentionDays: 10, aggregatesRetentionDays: 20), $logger))->purge();
+        self::assertSame(0, $counts['allow_entries']);
+        self::assertSame(['decisions<2026-12-07', 'aggregates<2026-11-27'], $store->purges);
+        self::assertContains('error: AI guard settings unavailable; purging with the configured retention.', $logger->lines);
     }
 
     /**

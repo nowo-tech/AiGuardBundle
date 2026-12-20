@@ -11,6 +11,9 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionRecord;
+use Nowo\AiGuardBundle\Domain\Exception\InvalidValueException;
+use Nowo\AiGuardBundle\Domain\Model\DecisionId;
+use Nowo\AiGuardBundle\Domain\Port\DecisionReferenceBackfillInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\WriteRunnerInterface;
 
@@ -19,6 +22,8 @@ use function array_keys;
 use function array_values;
 use function count;
 use function implode;
+use function is_numeric;
+use function is_scalar;
 use function json_encode;
 use function max;
 use function sprintf;
@@ -32,7 +37,7 @@ use const JSON_UNESCAPED_SLASHES;
  * again), the aggregate is an atomic upsert (`hits = hits + 1`), so concurrent requests never lose a count and never
  * wait on each other beyond one row lock.
  */
-final readonly class DbalDecisionStore implements DecisionStoreInterface
+final readonly class DbalDecisionStore implements DecisionStoreInterface, DecisionReferenceBackfillInterface
 {
     /** Columns of the aggregate key. */
     private const STAT_KEY = ['day', 'zone', 'tenant_ref', 'verdict_class', 'operator_id', 'purpose', 'action', 'would_action'];
@@ -94,6 +99,48 @@ final readonly class DbalDecisionStore implements DecisionStoreInterface
     }
 
     /**
+     * {@inheritDoc}
+     */
+    public function backfillReferences(int $chunk = 1000, string $afterId = ''): ?string
+    {
+        $table = $this->tables->decision();
+        $ids   = $this->connection->fetchFirstColumn(
+            sprintf('SELECT id FROM %s WHERE reference IS NULL AND id > ? ORDER BY id LIMIT %d', $table, max(1, $chunk)),
+            [$afterId],
+        );
+        if ($ids === []) {
+            return null;
+        }
+        $last = '';
+        $refs = [];
+        foreach ($ids as $id) {
+            $last = is_scalar($id) ? (string) $id : '';
+            try {
+                $refs[$last] = (new DecisionId($last))->reference();
+            } catch (InvalidValueException) {
+                // not written by this bundle: left without a reference, skipped by the walk
+            }
+        }
+        $this->writes->write(function () use ($refs, $table): void { // @igor-ignore - called at once inside one write unit; nothing kept
+            foreach ($refs as $id => $reference) {
+                $this->connection->executeStatement(sprintf('UPDATE %s SET reference = ? WHERE id = ? AND reference IS NULL', $table), [$reference, $id]);
+            }
+        });
+
+        return $last;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function missingReferences(): int
+    {
+        $count = $this->connection->fetchOne(sprintf('SELECT COUNT(*) FROM %s WHERE reference IS NULL', $this->tables->decision()));
+
+        return is_numeric($count) ? (int) $count : 0;
+    }
+
+    /**
      * Inserts the decision row unless its id exists; returns the rows inserted (0 or 1).
      */
     private function insertRow(DecisionRecord $record): int
@@ -120,6 +167,7 @@ final readonly class DbalDecisionStore implements DecisionStoreInterface
             'route_name'      => $record->routeName,
             'correlation_id'  => $record->correlationId,
             'catalog_version' => $record->catalogVersion,
+            'reference'       => (new DecisionId($record->id))->reference(),
         ];
         $mysql  = $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
         $suffix = $mysql ? 'ON DUPLICATE KEY UPDATE id = id' : 'ON CONFLICT (id) DO NOTHING';

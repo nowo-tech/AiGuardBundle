@@ -27,6 +27,18 @@ nowo_ai_guard:
             mode: observe
             rules:
                 - { when: { purpose: training }, action: block, dry_run: true }
+        # Members area: enforced, with the challenge (0.2). Every browser solves a short proof of work once, then a pass
+        # cookie lets it through for 30 minutes; verified crawlers are never challenged, spoofed claims are blocked.
+        members:
+            match:
+                paths: ['^/members(/|$)']
+            mode: enforce
+            response: html
+            default_action: challenge
+            challenge:
+                enabled: true
+            rules:
+                - { when: { class: spoofed_bot }, action: block }
         # Everything else (home, decisions page): classified and logged only.
         default:
             mode: observe
@@ -37,3 +49,17 @@ nowo_ai_guard:
         store: dbal
     privacy:
         ip_hash_secret: '%env(AI_GUARD_IP_SECRET)%'
+    challenge:
+        secret: '%env(AI_GUARD_CHALLENGE_SECRET)%'   # signs the pass cookies; at least 32 random bytes
+        rate_limit:
+            cache_pool: cache.ai_guard_rate_limiter   # dedicated pool that drops expired items (framework.yaml)
+    # Appeals (0.2): the 403 and challenge pages link to a form that carries the decision reference; the visitor solves
+    # the same proof of work and writes a short message. Instance admins review appeals in the admin pages (not
+    # enabled in this demo); the console `nowo:ai-guard:personal-data` answers data subject requests.
+    allowlist:
+        database: true   # appeals sign their links with prefix_key_secret and an approval can add an allow entry
+        prefix_key_secret: '%env(AI_GUARD_PREFIX_KEY_SECRET)%'   # at least 32 random bytes
+    appeals:
+        enabled: true
+        rate_limit:
+            cache_pool: cache.ai_guard_rate_limiter

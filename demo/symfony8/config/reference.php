@@ -154,7 +154,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         cookie_name?: scalar|Param|null, // The name of the cookie to use when using stateless protection. // Default: "csrf-token"
  *     },
  *     form?: bool|array{ // Form configuration
- *         enabled?: bool|Param, // Default: false
+ *         enabled?: bool|Param, // Default: true
  *         csrf_protection?: bool|array{
  *             enabled?: scalar|Param|null, // Default: null
  *             token_id?: scalar|Param|null, // Default: null
@@ -333,7 +333,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         }>,
  *     },
  *     validation?: bool|array{ // Validation configuration
- *         enabled?: bool|Param, // Default: false
+ *         enabled?: bool|Param, // Default: true
  *         enable_attributes?: bool|Param, // Default: true
  *         static_method?: Param|string|list<scalar|Param|null>,
  *         translation_domain?: scalar|Param|null, // Default: "validators"
@@ -369,7 +369,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         }>,
  *     },
  *     property_access?: bool|array{ // Property access configuration
- *         enabled?: bool|Param, // Default: false
+ *         enabled?: bool|Param, // Default: true
  *         magic_call?: bool|Param, // Default: false
  *         magic_get?: bool|Param, // Default: true
  *         magic_set?: bool|Param, // Default: true
@@ -377,11 +377,11 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         throw_exception_on_invalid_property_path?: bool|Param, // Default: true
  *     },
  *     type_info?: bool|array{ // Type info configuration
- *         enabled?: bool|Param, // Default: false
+ *         enabled?: bool|Param, // Default: true
  *         aliases?: array<scalar|Param|null>,
  *     },
  *     property_info?: bool|array{ // Property info configuration
- *         enabled?: bool|Param, // Default: false
+ *         enabled?: bool|Param, // Default: true
  *         with_constructor_extractor?: bool|Param, // Registers the constructor extractor. // Default: true
  *     },
  *     cache?: array{ // Cache configuration
@@ -629,7 +629,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         }>,
  *     },
  *     rate_limiter?: bool|array{ // Rate limiter configuration
- *         enabled?: bool|Param, // Default: false
+ *         enabled?: bool|Param, // Default: true
  *         limiters?: array<array{ // Default: []
  *             lock_factory?: scalar|Param|null, // The service ID of the lock factory used by this limiter (or null to disable locking). // Default: "auto"
  *             cache_pool?: scalar|Param|null, // The cache pool to use for storing the current limiter state. // Default: "cache.rate_limiter"
@@ -1152,6 +1152,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         confirm_message_in_header?: bool|Param, // Confirm dialogs and the full-page confirm render the message inside the header, under the title (hosts whose dialog header is title + message). View\Confirm::messageInHeader wins when set. // Default: false
  *         form_actions_order?: "cancel_first"|"primary_first"|Param, // 2.66: order of the form actions row (form scaffold, `form_actions` partial). primary_first (default; 2.66.1 restores the 2.65 order) = the primary first, secondary actions, Cancel last; cancel_first (opt-in) = Cancel, secondary actions, then the primary last, on the right. Dialog footers, dialog form fragments (Cancel closes the dialog), the full-page confirm and the wizard always keep Cancel / Back first. The DOM order is the visual and focus order (never reversed with CSS). // Default: "primary_first"
  *         tabs_overflow?: "none"|"scroll_buttons"|"more"|Param, // 2.80: default overflow handling of the `tabs` partial (both levels, page header area nav included). none (default) = the 2.79 markup, byte for byte (tabs wrap); scroll_buttons = one row that scrolls sideways (hidden scrollbar, swipe kept), a chevron button and an edge fade on each side that has hidden tabs (hover scrolls, click pages); more (2.85) = priority+, one row whose tabs that do not fit move into a trailing More menu button (chevron + hidden count; the current tab always stays in the row; phones scroll the row instead). Loads the opt-in tabs-overflow runtime through the scripts partial. The partial option `overflow` wins. // Default: "none"
+ *         tabs_overflow_step?: "page"|"tab"|Param, // 2.88: how the chevrons of a scroll_buttons tab row move it. page (default, the 2.83 behaviour) = a click pages by whole tabs (the next cut tab becomes the first visible); tab = a click reveals only the next hidden or cut tab, clear of the chevron, with a smooth scroll (a jump under reduced motion), and every press (pointer, Enter or Space) steps once at once, held it keeps stepping; hover does not scroll these rows. The partial option `overflow_step` wins. // Default: "page"
  *         popover_menus?: bool|Param, // 2.4: menu / kebab / row-action menus render their panel as a native [popover] (browser top layer: never clipped by table scrollers or cards; nowo-ui-popover.js places it). The partial option `popover` wins. // Default: false
  *         context_menus?: bool|Param, // 2.54: kebab / row-action menus also open as the context menu of the row or card around them (right-click, the ContextMenu key, Shift+F10, long press on touch), with the same items. Loads the opt-in context-menu runtime through the scripts partial. The partial option `context_menu` wins; data-nowo-ui-context-menu="off" opts a row out. // Default: false
  *         form_errors_after_widget?: bool|Param, // 2.10: the UiKit form theme (form/nowo_ui_layout.html.twig) prints a field's errors after its widget (and before the help), instead of Symfony's order (label, errors, widget, help). // Default: false
@@ -1256,6 +1257,44 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     dns_lookup?: scalar|Param|null, // Service id of a HostnameDnsLookupInterface used by every guard the bundle registers (tests that need fixed DNS answers, for example). Null uses the bundled HostnameDnsLookup (dns_timeout, php_binary). It only supplies answers: private, reserved and metadata answers are still rejected. // Default: null
  *     php_binary?: scalar|Param|null, // PHP CLI used for the bounded DNS child process. Null auto-detects it (PHP_BINARY is not the CLI under php-fpm or FrankenPHP). An empty string, or no CLI found, resolves in-process without the dns_timeout bound. // Default: null
  * }
+ * @psalm-type NowoAltchaTypeConfig = array{
+ *     enable?: bool|Param, // When false, challenges are still issued but form validation always passes (use in test/dev only). // Default: true
+ *     hmac_signature?: scalar|Param|null, // HMAC secret used to sign challenges. Prefer env(ALTCHA_HMAC_SIGNATURE); default uses APP_SECRET. // Default: "%env(APP_SECRET)%"
+ *     hmac_key_signature?: scalar|Param|null, // Optional key-signature secret enabling Altcha fast verification path. // Default: null
+ *     hmac_algorithm?: "SHA-256"|"SHA-384"|"SHA-512"|Param, // Default: "SHA-256"
+ *     default_profile?: scalar|Param|null, // Name of the profile used when the form option profile is omitted. // Default: "default"
+ *     form_theme?: "form_div_layout.html.twig"|"form_table_layout.html.twig"|"bootstrap_5_layout.html.twig"|"bootstrap_5_horizontal_layout.html.twig"|"bootstrap_4_layout.html.twig"|"bootstrap_4_horizontal_layout.html.twig"|"bootstrap_3_layout.html.twig"|"bootstrap_3_horizontal_layout.html.twig"|"foundation_5_layout.html.twig"|"foundation_6_layout.html.twig"|"tailwind_2_layout.html.twig"|Param, // Base Symfony form layout; selects the matching bundle widget theme. // Default: "form_div_layout.html.twig"
+ *     replay_protection?: bool|array{ // Single-use payloads: a solved challenge is remembered until it expires and rejected on reuse.
+ *         enabled?: bool|Param, // Default: true
+ *         cache_pool?: scalar|Param|null, // PSR-6 cache pool service id (shared across workers/hosts in production, e.g. Redis). // Default: "cache.app"
+ *         lock_factory?: scalar|Param|null, // Symfony Lock factory service id used to make the replay check atomic (requires symfony/lock; ignored when the service does not exist). Null: best-effort check without lock. // Default: "lock.factory"
+ *         require_lock?: bool|Param, // When true, the container fails to build if replay protection is enabled and the lock factory service does not exist (no silent best-effort mode). Default false: a warning is written to the container compiler log instead. // Default: false
+ *     },
+ *     include_script?: bool|Param, // When true, the Twig theme can emit the altcha widget script tag. // Default: true
+ *     use_stimulus?: bool|Param, // When true, prefer Stimulus controller attributes instead of auto-including the script. // Default: false
+ *     debug?: bool|Param, // When true, the frontend may log debug messages to the console. // Default: false
+ *     sentinel?: bool|array{ // Optional ALTCHA Sentinel remote verification. When configured, verification prefers Sentinel with local fallback.
+ *         enabled?: bool|Param, // Default: false
+ *         base_url?: scalar|Param|null, // Sentinel base URL (https:// only), e.g. https://sentinel.example.com. // Default: null
+ *         api_key?: scalar|Param|null, // Default: null
+ *         timeout?: float|Param, // Per-attempt Sentinel HTTP timeout in seconds (REQ-RUNTIME-001). // Default: 5.0
+ *         retries?: int|Param, // Default: 1
+ *         fallback_local?: bool|Param, // When true, a Sentinel transport error (not a rejection) falls back to local verification. // Default: false
+ *     },
+ *     profiles?: array<array{ // Default: {"default":{"cost":5000,"counter_min":5000,"counter_max":10000,"timeout":30.0,"expires":"+10 minutes","floating":false,"hide_logo":false,"hide_footer":false,"algorithm":"PBKDF2","memory_cost":null,"parallelism":null},"low":{"cost":2000,"counter_min":1000,"counter_max":5000,"timeout":20.0,"expires":"+10 minutes","floating":false,"hide_logo":false,"hide_footer":false,"algorithm":"PBKDF2","memory_cost":null,"parallelism":null},"high":{"cost":15000,"counter_min":10000,"counter_max":50000,"timeout":60.0,"expires":"+5 minutes","floating":false,"hide_logo":false,"hide_footer":false,"algorithm":"PBKDF2","memory_cost":null,"parallelism":null},"contact":{"cost":5000,"counter_min":5000,"counter_max":15000,"timeout":30.0,"expires":"+15 minutes","floating":true,"hide_logo":false,"hide_footer":false,"algorithm":"PBKDF2","memory_cost":null,"parallelism":null},"invisible":{"cost":5000,"counter_min":5000,"counter_max":10000,"timeout":30.0,"expires":"+10 minutes","floating":true,"hide_logo":true,"hide_footer":true,"algorithm":"PBKDF2","memory_cost":null,"parallelism":null}}
+ *         cost?: int|Param, // Default: 5000
+ *         counter_min?: int|Param, // Default: 5000
+ *         counter_max?: int|Param, // Default: 10000
+ *         timeout?: float|Param, // Default: 30.0
+ *         expires?: scalar|Param|null, // Default: "+10 minutes"
+ *         floating?: bool|Param, // Default: false
+ *         hide_logo?: bool|Param, // Default: false
+ *         hide_footer?: bool|Param, // Default: false
+ *         algorithm?: "PBKDF2"|"SHA"|"ARGON2ID"|"SCRYPT"|Param, // ALTCHA v3 key derivation: PBKDF2 (default), SHA, ARGON2ID (ext-sodium), SCRYPT (ext-scrypt). // Default: "PBKDF2"
+ *         memory_cost?: int|Param|null, // ARGON2ID: memory in KiB (1024-65536, default 19456). SCRYPT: block size r (1-16, default 8). // Default: null
+ *         parallelism?: int|Param|null, // SCRYPT only: parallelism p (1-4, default 1). // Default: null
+ *     }>,
+ * }
  * @psalm-type NowoAiGuardConfig = array{
  *     enabled?: bool|Param, // Registers the request listener. // Default: true
  *     mode?: "off"|"observe"|"enforce"|Param, // Global ceiling: off, observe (classify and log, never act) or enforce. Runtime setting. // Default: "observe"
@@ -1267,11 +1306,17 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             hosts?: list<scalar|Param|null>,
  *         },
  *         mode?: "off"|"observe"|"enforce"|Param, // Default: "observe"
- *         default_action?: "allow"|"log"|"block"|Param, // Default: "allow"
+ *         default_action?: "allow"|"log"|"challenge"|"block"|Param, // Default: "allow"
  *         response?: "auto"|"html"|"json"|Param, // Blocked response: auto (JSON when preferred), html or json. // Default: "auto"
  *         fail_closed?: bool|Param, // Env-only. Block when classification fails (enforce only). // Default: false
  *         allow_evidence_block?: bool|Param, // Refused until the identity stage (0.4): evidence alone never blocks at the edge. // Default: false
- *         tenant_overridable?: list<"allow"|"log"|"block"|Param>,
+ *         tenant_overridable?: list<"allow"|"log"|"challenge"|"block"|Param>,
+ *         challenge?: bool|array{ // 0.2: the proof-of-work interstitial for the challenge action (opt-in per zone, Q-AG2-1).
+ *             enabled?: bool|Param, // Default: false
+ *             fallback?: "log"|"block"|Param, // What a request that cannot show the interstitial gets (not a GET / HEAD preferring HTML). // Default: "log"
+ *             status?: 403|429|Param, // Status of the interstitial: 403 (policy, Q-AG2-12) or 429. // Default: 403
+ *         },
+ *         evidence_action?: "log"|"challenge"|Param, // What an evidence-only verdict a rule would block becomes: log, or challenge (null: challenge when challenge.enabled, else log). // Default: null
  *         scoring?: array{
  *             prior?: float|Param, // Default: 0.05
  *             medium_at?: float|Param, // Default: 0.5
@@ -1299,6 +1344,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         operator_groups?: list<scalar|Param|null>,
  *         purposes?: list<"training"|"search"|"user_fetch"|"agent"|"assistant_api"|"archive"|"ads"|"unknown"|Param>,
  *         cidrs?: list<scalar|Param|null>,
+ *         database?: bool|Param, // 0.2 S2: allow entries managed in the admin pages and the console, compiled into a snapshot file per node. // Default: false
+ *         snapshot_path?: scalar|Param|null, // The compiled allow entries of this node. // Default: "%kernel.project_dir%/var/ai_guard/allowlist.json"
+ *         max_days?: int|Param, // Longest expiry of a database entry. // Default: 90
+ *         prefix_key_secret?: scalar|Param|null, // Env-only. Stable key of prefix entries (at least 32 bytes; default kernel.secret). // Default: "%kernel.secret%"
  *     },
  *     evidence_weights?: array<float|Param>,
  *     config_provider?: scalar|Param|null, // Service id of an AiGuardConfigProviderInterface (runtime settings; must cache). // Default: null
@@ -1327,6 +1376,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         decisions_days?: int|Param, // Default: 30
  *         aggregates_days?: int|Param, // Default: 400
  *         catalog_states_per_source?: int|Param, // Default: 50
+ *         allow_entries_days?: int|Param, // Days expired or revoked allow entries are kept. Runtime setting. // Default: 90
  *     },
  *     privacy?: array{
  *         ip_hash_secret?: scalar|Param|null, // Env-only secret keying the IP-prefix hash (default: kernel.secret). // Default: "%kernel.secret%"
@@ -1340,6 +1390,86 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     write_unit?: array{
  *         max_attempts?: int|Param, // Default: 3
  *     },
+ *     ui?: array{ // Admin pages (UiKit / FormKit); import the routes with type nowo_ai_guard.
+ *         enabled?: bool|Param, // Default: false
+ *         path_prefix?: scalar|Param|null, // Default: "/admin/ai-guard"
+ *         layout?: scalar|Param|null, // Twig layout of the pages (null: nowo_ui_kit.layouts.admin). // Default: null
+ *         per_page?: int|Param, // Default: 25
+ *     },
+ *     security?: array{ // Who may use the admin pages (REQ-UI-002).
+ *         access_roles?: list<scalar|Param|null>,
+ *         manage_roles?: list<scalar|Param|null>,
+ *         access_checker?: scalar|Param|null, // Service id of an AiGuardAccessCheckerInterface, or allow_all (demos only). // Default: null
+ *         allow_unauthenticated?: bool|Param, // Demos only: pages without a signed-in user (actor "anonymous", no roles). // Default: false
+ *     },
+ *     challenge?: array{ // 0.2: the challenge action. Zones opt in with zones.<id>.challenge.enabled.
+ *         provider?: scalar|Param|null, // altcha (the proof-of-work form bundle, AltchaTypeBundle) or the service id of a ChallengeProviderInterface. // Default: "altcha"
+ *         altcha_profile?: scalar|Param|null, // Profile of the proof-of-work form bundle (declared by this bundle when the host has none). // Default: "ai_guard"
+ *         pass_ttl?: int|Param, // Lifetime of a pass in seconds. Runtime setting. // Default: 1800
+ *         secret?: scalar|Param|null, // Env-only. Signs the passes (at least 32 bytes); required when a zone enables challenge. // Default: null
+ *         key_id?: scalar|Param|null, // Id of the current signing key (written in every pass). // Default: "k1"
+ *         previous?: array<scalar|Param|null>,
+ *         path?: scalar|Param|null, // Path of the verify endpoint (POST; exempt from classification). // Default: "/_ai-guard/challenge"
+ *         rate_limit?: array{ // Verify attempts per minute and client network (/24 or /48), counted in a cache pool.
+ *             per_minute?: int|Param, // Default: 30
+ *             cache_pool?: scalar|Param|null, // PSR-6 pool of the counters (shared by every node in production). // Default: "cache.app"
+ *         },
+ *     },
+ *     audit?: array{ // Audit trail of policy changes (0.2 S2).
+ *         auditkit?: bool|Param, // Write it to the audit bundle's action log when its recorder exists. // Default: true
+ *         sink?: scalar|Param|null, // Service id of an AiGuardAuditSinkInterface instead. // Default: null
+ *         log_level?: "debug"|"info"|"notice"|"warning"|Param, // Level of the log sink (ai_guard channel). // Default: "notice"
+ *     },
+ *     runtime?: array{ // Where each setting comes from at runtime (nowo-tech/runtime-setting-contract). Default: the configured (env) value only.
+ *         mode?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.mode"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         zone_modes?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.zone_modes"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         sample_rate?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.decisions.sample_rate"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         event_sample_rate?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.decisions.event_sample_rate"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         decisions_days?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.retention.decisions_days"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         aggregates_days?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.retention.aggregates_days"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         allow_entries_days?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.retention.allow_entries_days"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *         pass_ttl?: array{
+ *             source?: "env"|"db"|"db_then_env"|Param, // env: configured value only; db: the runtime setting source only; db_then_env: the source, else the configured value. // Default: "env"
+ *             key?: scalar|Param|null, // Id in the source: "namespace.key" or an environment variable name. // Default: "ai_guard.challenge.pass_ttl"
+ *             on_error?: "fallback"|"fail_closed"|Param, // When the source fails or holds an invalid value: fallback (warn, use the configured value) or fail_closed (abort). // Default: "fallback"
+ *             provider?: scalar|Param|null, // 1.1: name of a registered read-only runtime value provider to read the value from (source db / db_then_env). Unset: the default source.
+ *         },
+ *     },
  * }
  * @psalm-type ConfigType = array{
  *     imports?: ImportsConfig,
@@ -1351,6 +1481,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     twig_extra?: TwigExtraConfig,
  *     nowo_ui_kit?: NowoUiKitConfig,
  *     nowo_outbound_url_guard?: NowoOutboundUrlGuardConfig,
+ *     nowo_altcha_type?: NowoAltchaTypeConfig,
  *     nowo_ai_guard?: NowoAiGuardConfig,
  *     "when@dev"?: array{
  *         imports?: ImportsConfig,
@@ -1366,6 +1497,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         nowo_twig_inspector?: NowoTwigInspectorConfig,
  *         nowo_ui_kit?: NowoUiKitConfig,
  *         nowo_outbound_url_guard?: NowoOutboundUrlGuardConfig,
+ *         nowo_altcha_type?: NowoAltchaTypeConfig,
  *         nowo_ai_guard?: NowoAiGuardConfig,
  *     },
  *     "when@prod"?: array{
@@ -1378,6 +1510,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         twig_extra?: TwigExtraConfig,
  *         nowo_ui_kit?: NowoUiKitConfig,
  *         nowo_outbound_url_guard?: NowoOutboundUrlGuardConfig,
+ *         nowo_altcha_type?: NowoAltchaTypeConfig,
  *         nowo_ai_guard?: NowoAiGuardConfig,
  *     },
  *     "when@test"?: array{
@@ -1393,6 +1526,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         nowo_twig_inspector?: NowoTwigInspectorConfig,
  *         nowo_ui_kit?: NowoUiKitConfig,
  *         nowo_outbound_url_guard?: NowoOutboundUrlGuardConfig,
+ *         nowo_altcha_type?: NowoAltchaTypeConfig,
  *         nowo_ai_guard?: NowoAiGuardConfig,
  *     },
  *     ...<string, ExtensionType|array{ // extra keys must follow the when@%env% pattern or match an extension alias

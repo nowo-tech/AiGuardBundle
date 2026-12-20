@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Members{% endblock %}
+
+{% block nowo_ui_page_header %}
+    {{ include(nowo_ui_partial('page_header'), {title: 'Members', intro: 'Challenge zone: this page is served once the browser solved the proof of work and holds a pass.'}) }}
+{% endblock %}
+
+{% block body %}
+    <p data-testid="members-page">Welcome to the members area.</p>
+    {% include 'demo/_verdict.html.twig' with {verdict: verdict} only %}
+{% endblock %}

@@ -7,6 +7,8 @@ namespace Nowo\AiGuardBundle\Infrastructure\Symfony\Http;
 use Nowo\AiGuardBundle\Application\GuardOutcome;
 use Nowo\AiGuardBundle\Application\GuardRequest;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionRecord;
+use Nowo\AiGuardBundle\Domain\Model\Action;
+use Nowo\AiGuardBundle\Domain\Policy\ZoneChallenge;
 use Nowo\AiGuardBundle\Domain\Port\DecisionSinkInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -15,12 +17,15 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Throwable;
 
+use function in_array;
+use function is_string;
 use function str_starts_with;
 
 /**
  * The edge stage (contract sections 9, 15, 16). On `kernel.request` at priority 16 (after the router, before the
  * firewall): build the facts, guard, keep the verdict and the pending decision on the request (attributes, never in a
- * service), and answer 403 when the decision blocks. On `kernel.terminate`: hand the pending decision to the sink and
+ * service), and answer 403 when the decision blocks, or the challenge interstitial when it challenges (0.2; the pass cookie is
+ * checked by the guard). On `kernel.terminate`: hand the pending decision to the sink and
  * remove it, so nothing outlives the request in a worker. No database, no network before the response.
  */
 final class AiGuardListener
@@ -49,6 +54,7 @@ final class AiGuardListener
         private readonly BlockedResponseFactory $responses,
         private readonly DecisionSinkInterface $sink,
         private readonly LoggerInterface $logger = new NullLogger(),
+        private readonly ?ChallengeResponseFactory $challenges = null,
     ) {
     }
 
@@ -69,7 +75,8 @@ final class AiGuardListener
         }
         $this->warnProxy($request);
         try {
-            $outcome = $this->guard->guard($this->facts->create($request));
+            $pass    = $request->cookies->all()[ChallengeResponseFactory::PASS_COOKIE] ?? null;
+            $outcome = $this->guard->guard($this->facts->create($request), false, is_string($pass) ? $pass : null, !in_array($request->getPreferredFormat('html'), ['json', 'jsonld'], true));
         } catch (Throwable $exception) {
             $this->logger->error('AI guard failed; request allowed.', ['exception' => $exception::class]);
 
@@ -83,6 +90,8 @@ final class AiGuardListener
         $request->attributes->set(self::PENDING_ATTRIBUTE, $outcome->record);
         if ($outcome->decision->blocks()) {
             $event->setResponse($this->responses->create($request, $outcome->decision, $outcome->zone));
+        } elseif ($outcome->decision->challenges()) {
+            $this->challenge($event, $outcome);
         }
     }
 
@@ -101,6 +110,29 @@ final class AiGuardListener
             $this->sink->write($record);
         } catch (Throwable $exception) {
             $this->logger->error('AI guard decision could not be written.', ['exception' => $exception::class]);
+        }
+    }
+
+    /**
+     * Answers the challenge interstitial; when it cannot be rendered, the zone's fallback applies (a block answers the
+     * 403, a log lets the request through) and the failure is logged.
+     */
+    private function challenge(RequestEvent $event, GuardOutcome $outcome): void
+    {
+        $request = $event->getRequest();
+        $failure = 'none';
+        try {
+            if ($this->challenges instanceof ChallengeResponseFactory) {
+                $event->setResponse($this->challenges->create($request, $outcome->zone, $outcome->decision->id->reference()));
+
+                return;
+            }
+        } catch (Throwable $exception) {
+            $failure = $exception::class;
+        }
+        $this->logger->error('AI guard challenge could not be shown; zone fallback applied.', ['zone' => $outcome->zone->id->value, 'exception' => $failure]);
+        if ($outcome->zone->challenge instanceof ZoneChallenge && $outcome->zone->challenge->fallback === Action::Block) {
+            $event->setResponse($this->responses->create($request, $outcome->decision, $outcome->zone));
         }
     }
 

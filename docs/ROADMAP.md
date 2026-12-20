@@ -24,8 +24,10 @@ events; tenant and settings ports; console.
 
 - Admin pages (UiKit / FormKit, house access pattern): traffic overview from the aggregates, decision search by
   reference, catalog status, zone modes and runtime settings.
-- `challenge` action (proof of work / interstitial) as the default for evidence-only verdicts instead of `log`.
-- Appeals: a form on the 403 page carrying the decision reference.
+- `challenge` action (proof of work / interstitial), opt-in per zone; in a zone that opted in it is the default for
+  evidence-only verdicts instead of `log` (built: 0.2 S3).
+- Appeals: a form on the 403 and challenge pages carrying the decision reference, reviewed by instance admins;
+  an approval can add an allow entry (built: 0.2 S4).
 - Reverse-DNS verification for operators that publish no ranges (in the sync, never on the request path).
 - More range feed formats.
 - Audit trail of policy changes when policy can be managed at runtime.
@@ -35,6 +37,9 @@ events; tenant and settings ports; console.
 - Browser agents and signed agents (`verified_agent`, HTTP message signatures).
 - `throttle` and `flag` actions.
 - An API and MCP operations for the decisions and the policy.
+- Tenant-scoped admins. Prerequisite: the decision, appeal and allowlist list pages (and any list in the API) must
+  first filter their rows by the tenants the actor may see. In 0.2 they are checked with the filter's tenant only,
+  which is right for instance admins (Q-AG2-9); the per-record checks already use the record's tenant.
 
 ## 0.4.0 and later
 

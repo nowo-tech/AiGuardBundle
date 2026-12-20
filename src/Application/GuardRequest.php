@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Application;
 
+use Nowo\AiGuardBundle\Application\Challenge\ChallengeGate;
+use Nowo\AiGuardBundle\Application\Policy\AllowPrefixKey;
+use Nowo\AiGuardBundle\Domain\Event\AiChallengeIssued;
 use Nowo\AiGuardBundle\Domain\Event\AiPolicyEnforced;
 use Nowo\AiGuardBundle\Domain\Event\AiTrafficClassified;
 use Nowo\AiGuardBundle\Domain\Model\Action;
@@ -23,6 +26,7 @@ use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
 use Nowo\AiGuardBundle\Domain\Policy\PolicySet;
 use Nowo\AiGuardBundle\Domain\Policy\Zone;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\AllowSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogSnapshotProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
@@ -35,8 +39,8 @@ use Throwable;
 
 /**
  * The request-path use case (contract sections 4, 9, 10, 14.7): settings → exempt / zone / mode → tenant → classify →
- * evaluate → events. No database, no network, no lock: the catalog comes from the in-memory snapshot, settings and
- * tenant overrides from their ports. An internal error allows the request (fail-open) unless the zone is
+ * evaluate → challenge pass (0.2 S3) → events. No database, no network, no lock: the catalog and the database allow entries come from their
+ * in-memory snapshots, settings and tenant overrides from their ports. An internal error allows the request (fail-open) unless the zone is
  * `fail_closed` and enforcing. Stateless: everything it learns is returned.
  */
 final readonly class GuardRequest
@@ -59,6 +63,9 @@ final readonly class GuardRequest
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
         private AiGuardSettings $fallback = new AiGuardSettings(),
+        private ?AllowSnapshotProviderInterface $allowEntries = null,
+        private ?AllowPrefixKey $prefixKeys = null,
+        private ?ChallengeGate $challenges = null,
     ) {
     }
 
@@ -66,8 +73,10 @@ final readonly class GuardRequest
      * Guards one request; null when it is not classified (global mode off, exempt path, zone off).
      *
      * @param bool $simulate classify and decide without events (the console simulator)
+     * @param string|null $pass the challenge pass cookie of the request (0.2 S3)
+     * @param bool $prefersHtml whether the client prefers HTML over JSON (whether a challenge can be shown)
      */
-    public function guard(RequestFacts $facts, bool $simulate = false): ?GuardOutcome
+    public function guard(RequestFacts $facts, bool $simulate = false, ?string $pass = null, bool $prefersHtml = true): ?GuardOutcome
     {
         try {
             $settings = $this->config->settings();
@@ -90,7 +99,11 @@ final readonly class GuardRequest
             $facts    = $facts->withTenant($this->tenants->resolve($facts));
             $override = $facts->tenant instanceof TenantRef ? $this->tenantPolicies->forTenant($facts->tenant, $zone->id) : null;
             $verdict  = $this->classifier->classify($facts, $this->snapshots->current(), $zone->scoring);
-            $decision = $this->evaluator->evaluate($id, $zone, $mode, $verdict, $facts, $this->policy->allowlist, $override);
+            $entries  = $this->allowEntries?->current();
+            $prefix   = $entries?->hasPrefixes() === true ? $this->prefixKeys?->keyOf($facts->clientIp) : null;
+            $now      = $this->clock->now()->getTimestamp();
+            $decision = $this->evaluator->evaluate($id, $zone, $mode, $verdict, $facts, $this->policy->allowlist, $override, $entries, $prefix, $now);
+            $decision = $this->challenges?->settle($decision, $zone, $facts, $pass, $prefersHtml, $now) ?? $decision;
         } catch (Throwable $exception) {
             $decision = $this->failed($id, $zone, $mode, $exception);
         }
@@ -138,6 +151,9 @@ final readonly class GuardRequest
         }
         if ($decision->action->interrupts() || $decision->wouldAction->interrupts()) {
             $this->events->dispatch(new AiPolicyEnforced($decision->id, $decision->zone, $decision->mode, $decision->action, $decision->wouldAction, $decision->reason, $decision->ruleRef));
+        }
+        if ($decision->challenges()) {
+            $this->events->dispatch(new AiChallengeIssued($decision->id, $decision->zone, $verdict->class, $decision->reason, $decision->ruleRef));
         }
     }
 }

@@ -1,0 +1,4 @@
+# The proof-of-work challenge endpoint of the form bundle (GET /_nowo/altcha/challenge), used by the AI guard challenge.
+nowo_altcha_type:
+    resource: '@NowoAltchaTypeBundle/Controller/'
+    type: attribute
