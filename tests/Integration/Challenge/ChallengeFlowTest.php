@@ -24,6 +24,7 @@ use Nowo\AiGuardBundle\Tests\Support\AltchaSolver;
 use Nowo\AiGuardBundle\Tests\Support\Make;
 use Nowo\AltchaTypeBundle\Profile\AltchaTypeProfileRegistry;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
@@ -158,6 +159,19 @@ final class ChallengeFlowTest extends KernelTestCase
         self::assertGreaterThan(0, (int) $limited->headers->get('Retry-After'));
         self::assertStringContainsString('Too many attempts', (string) $limited->getContent());
         self::assertSame(303, $this->verify('kb', '/', $this->solve(), [], '203.0.113.1')->getStatusCode(), 'another network');
+    }
+
+    #[Test]
+    public function theVerifyEndpointHasASiteCeilingAgainstNetworkRotation(): void
+    {
+        $this->boot(['challenge' => ['rate_limit' => ['per_minute' => 5, 'global_per_minute' => 3]]], ['challenge' => true]);
+        $this->service('cache.app', CacheItemPoolInterface::class)->clear();
+        foreach (['2001:db8:1::1', '2001:db8:2::1', '2001:db8:3::1'] as $ip) {
+            self::assertSame(403, $this->verify('kb', '/', 'x', [], $ip)->getStatusCode(), $ip);
+        }
+        $limited = $this->verify('kb', '/', $this->solve(), [], '2001:db8:4::1');
+        self::assertSame(429, $limited->getStatusCode(), 'ZNS-L2: a fresh /48 does not get past the site ceiling');
+        self::assertGreaterThan(0, (int) $limited->headers->get('Retry-After'));
     }
 
     #[Test]

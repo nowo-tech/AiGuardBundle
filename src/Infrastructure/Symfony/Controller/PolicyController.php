@@ -215,6 +215,8 @@ final readonly class PolicyController
         $form                = $this->forms->createNamed('', AllowEntryFilterType::class, [], ['zones' => $this->zoneIds()]);
         $form->handleRequest($request);
         $filter = $this->allowFilter($form);
+        // ZNS-I2: checked with the filter's tenant only, and the rows are not restricted to the tenants the actor may
+        // see: right for instance admins (Q-AG2-9). Before tenant-scoped admins arrive, the query must filter by them.
         $this->guard->denyUnlessGranted(AiGuardAction::ViewAllowlist, $filter?->tenant);
         $now   = $this->clock->now();
         $page  = $filter instanceof AllowEntryFilter ? $entries->page($filter, DecisionCursor::fromString($request->query->get(DecisionCursor::PARAM)), $this->perPage, $now) : null;

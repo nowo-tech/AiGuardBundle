@@ -3,7 +3,10 @@ FROM dunglas/frankenphp:1-php8.5-alpine
 
 RUN apk add --no-cache git unzip bash
 
-RUN install-php-extensions zip intl sodium pdo_mysql
+# apcu: the rate-limit counters of the challenge and the appeal form live in an APCu pool, which drops expired items
+# (single node; use Redis on several). Enabled on the CLI too so console commands can build the services.
+RUN install-php-extensions zip intl sodium pdo_mysql apcu && \
+	echo 'apc.enable_cli=1' > "$PHP_INI_DIR/conf.d/zz-apcu-cli.ini"
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

@@ -45,7 +45,7 @@ use function strlen;
  * missing, the build fails, Q-AG2-2; appeals use it too, {@see AppealDefinitions}), the interstitial, the rate-limited verify endpoint and its route. The verify path
  * and the proof-of-work bundle's challenge path are exempt from classification.
  *
- * @phpstan-type ChallengeConfig array{provider: string, altcha_profile: string, pass_ttl: int, secret: ?string, key_id: string, previous: array<string, string>, path: string, rate_limit: array{per_minute: int, cache_pool: string}}
+ * @phpstan-type ChallengeConfig array{provider: string, altcha_profile: string, pass_ttl: int, secret: ?string, key_id: string, previous: array<string, string>, path: string, rate_limit: array{per_minute: int, global_per_minute: int, cache_pool: string}}
  */
 final class ChallengeDefinitions
 {
@@ -123,13 +123,12 @@ final class ChallengeDefinitions
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             new Reference('form.factory', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]));
+        $storage = new Definition(CacheStorage::class, [new Reference($challenge['rate_limit']['cache_pool'])]);
         $container->setDefinition(ChallengeRateLimiter::class, new Definition(ChallengeRateLimiter::class, [
-            new Definition(RateLimiterFactory::class, [
-                ['id' => 'nowo_ai_guard_challenge', 'policy' => 'sliding_window', 'limit' => $challenge['rate_limit']['per_minute'], 'interval' => '1 minute'],
-                new Definition(CacheStorage::class, [new Reference($challenge['rate_limit']['cache_pool'])]),
-            ]),
+            new Definition(RateLimiterFactory::class, [['id' => 'nowo_ai_guard_challenge', 'policy' => 'sliding_window', 'limit' => $challenge['rate_limit']['per_minute'], 'interval' => '1 minute'], $storage]),
             $clock,
             $secret,
+            new Definition(RateLimiterFactory::class, [['id' => 'nowo_ai_guard_challenge_global', 'policy' => 'sliding_window', 'limit' => $challenge['rate_limit']['global_per_minute'], 'interval' => '1 minute'], $storage]),
         ]));
         $container->setDefinition(ChallengeController::class, (new Definition(ChallengeController::class, [
             new Reference(PolicySet::class),

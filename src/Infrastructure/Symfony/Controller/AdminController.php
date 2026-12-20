@@ -78,6 +78,8 @@ final readonly class AdminController
         $form = $this->forms->createNamed('', DecisionFilterType::class, [], ['zones' => $this->zones]);
         $form->handleRequest($request);
         $filter = $this->filter($form);
+        // ZNS-I2: checked with the filter's tenant only, and the rows are not restricted to the tenants the actor may
+        // see: right for instance admins (Q-AG2-9). Before tenant-scoped admins arrive, the query must filter by them.
         $this->guard->denyUnlessGranted(AiGuardAction::ViewDecisions, $filter?->tenant);
         $page = $filter instanceof DecisionFilter
             ? $this->decisions->page($filter, DecisionCursor::fromString($request->query->get(DecisionCursor::PARAM)), $this->perPage)

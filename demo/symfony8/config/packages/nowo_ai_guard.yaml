@@ -51,6 +51,8 @@ nowo_ai_guard:
         ip_hash_secret: '%env(AI_GUARD_IP_SECRET)%'
     challenge:
         secret: '%env(AI_GUARD_CHALLENGE_SECRET)%'   # signs the pass cookies; at least 32 random bytes
+        rate_limit:
+            cache_pool: cache.ai_guard_rate_limiter   # dedicated pool that drops expired items (framework.yaml)
     # Appeals (0.2): the 403 and challenge pages link to a form that carries the decision reference; the visitor solves
     # the same proof of work and writes a short message. Instance admins review appeals in the admin pages (not
     # enabled in this demo); the console `nowo:ai-guard:personal-data` answers data subject requests.
@@ -59,3 +61,5 @@ nowo_ai_guard:
         prefix_key_secret: '%env(AI_GUARD_PREFIX_KEY_SECRET)%'   # at least 32 random bytes
     appeals:
         enabled: true
+        rate_limit:
+            cache_pool: cache.ai_guard_rate_limiter

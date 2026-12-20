@@ -53,7 +53,9 @@ use Symfony\Component\Asset\VersionStrategy\EmptyVersionStrategy;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -276,10 +278,28 @@ final class ChallengeUnitTest extends TestCase
     public function theRateLimiterCountsPerNetwork(): void
     {
         $clock   = new MockClock('2026-12-17 10:00:00');
-        $limiter = new ChallengeRateLimiter(new RateLimiterFactory(['id' => 't', 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 minute'], new InMemoryStorage()), $clock, self::SECRET);
+        $storage = new InMemoryStorage();
+        $network = new class(new RateLimiterFactory(['id' => 't', 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 minute'], $storage)) implements RateLimiterFactoryInterface {
+            public int $created = 0;
+
+            public function __construct(private readonly RateLimiterFactoryInterface $inner)
+            {
+            }
+
+            public function create(?string $key = null): LimiterInterface
+            {
+                ++$this->created;
+
+                return $this->inner->create($key);
+            }
+        };
+        $limiter = new ChallengeRateLimiter($network, $clock, self::SECRET, new RateLimiterFactory(['id' => 'g', 'policy' => 'fixed_window', 'limit' => 3, 'interval' => '1 minute'], $storage));
         self::assertNull($limiter->retryAfter('198.51.100.1'));
         self::assertGreaterThanOrEqual(1, $limiter->retryAfter('198.51.100.2'));
         self::assertNull($limiter->retryAfter('203.0.113.1'));
+        // ZNS-L2: the site ceiling (3, counted first) refuses a fourth network, and no counter of that network is made
+        self::assertGreaterThanOrEqual(1, $limiter->retryAfter('2001:db8:4::1'));
+        self::assertSame(3, $network->created);
     }
 
     #[Test]
