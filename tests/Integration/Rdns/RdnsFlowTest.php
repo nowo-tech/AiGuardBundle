@@ -18,6 +18,7 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 use function dirname;
 use function implode;
+use function str_repeat;
 
 /**
  * 0.2.1 S5 through the kernel: a declared claim of an entry without a range feed leaves a candidate after the
@@ -99,6 +100,15 @@ final class RdnsFlowTest extends KernelTestCase
         self::assertSame(0, $this->rows('ai_guard_rdns_candidate'));
         [, $classified] = $this->command('nowo:ai-guard:classify', ['--ua' => 'FinderBot/2.1', '--ip' => '192.0.2.77', '--path' => '/kb/page']);
         self::assertStringNotContainsString('RDNS_PENDING', $classified);
+
+        // Rows left from when the check was on are deleted by the next purge (ZNW-L3).
+        self::assertInstanceOf(DbalRdnsCandidateStore::class, $this->container()->get(RdnsCandidateStoreInterface::class));
+        $this->connection()->executeStatement("INSERT INTO nowo_ai_guard_rdns_candidate (entry_id, address, first_seen) VALUES ('finder.crawler', '192.0.2.77', '2026-12-17 09:59:00')");
+        $this->connection()->executeStatement("INSERT INTO nowo_ai_guard_rdns_negative (addr_hash, entry_id, expires_at) VALUES ('" . str_repeat('a', 64) . "', 'finder.crawler', '2026-12-17 10:30:00')");
+        [, $purge] = $this->command('nowo:ai-guard:purge');
+        self::assertStringContainsString('Deleted 1 reverse-DNS candidates and 1 expired reverse-DNS negatives.', $purge);
+        self::assertSame(0, $this->rows('ai_guard_rdns_candidate'));
+        self::assertSame(0, $this->rows('ai_guard_rdns_negative'));
 
         $this->boot(['rdns' => ['enabled' => true, 'nameservers' => ['192.0.2.53']]]);
         self::assertInstanceOf(DnsResolver::class, $this->container()->get(ReverseDnsResolverInterface::class));

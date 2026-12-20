@@ -59,7 +59,8 @@ nowo_ai_guard:
 Schedule `php bin/console nowo:ai-guard:rdns:verify` every few minutes (or rely on the daily `catalog:sync`) and keep
 `nowo:ai-guard:purge` daily: it now deletes candidates older than `rdns.candidate_ttl` (24 hours at most). The verified
 addresses live in the ranges file (`catalog.snapshot_path`), so on several nodes run the check on every node, as the
-sync. Entries of the installed catalog that publish ranges are not affected.
+sync. Entries of the installed catalog that publish ranges are not affected. To turn the check off again, set `enabled: false`: the next
+purge deletes every candidate and negative left in the tables.
 
 ### Range formats
 

@@ -34,7 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The catalog status shows a source in a format that is not read as `unsupported`.
-- `nowo:ai-guard:purge` also deletes old reverse-DNS candidates and expired negatives (when `rdns.enabled`).
+- `nowo:ai-guard:purge` also deletes old reverse-DNS candidates and expired negatives, and every row of both tables
+  while `rdns.enabled` is off (with `decisions.store: dbal`).
 
 ## [0.2.0] - 2026-12-20
 

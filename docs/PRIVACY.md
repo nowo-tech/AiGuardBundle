@@ -68,6 +68,9 @@ Only claims of such entries are captured (a User-Agent that names the crawler), 
 the response is sent; the address never goes into the Messenger message. A verified address belongs to the crawler's
 operator network, as its reverse DNS proves.
 
+With `decisions.store: dbal` the purge empties both tables while `rdns.enabled` is off, so turning the check off
+leaves no address behind after the next daily purge.
+
 The simulator page (0.2.1) stores nothing: no decision row, no aggregate, no event, no candidate.
 
 ## What is never stored

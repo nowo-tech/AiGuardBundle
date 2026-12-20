@@ -29,7 +29,8 @@ use function array_values;
  * Registers the reverse-DNS check (0.2.1, `rdns.enabled`): the candidate store (the bundle's tables), the resolver
  * (built-in client or `rdns.resolver`), the verifier of the sync and of `nowo:ai-guard:rdns:verify`, the capture of
  * the edge listener (after the response), the purge of candidates and negatives, and the classifier's positive TTL.
- * Nothing is registered while it is off: claims of entries without a range feed then stay `declared_bot` as in 0.2.0.
+ * While it is off only the candidate store of the purge is registered (with `decisions.store: dbal`), which deletes
+ * every leftover row: claims of entries without a range feed then stay `declared_bot` as in 0.2.0.
  *
  * @phpstan-type RdnsConfig array{enabled: bool, max_candidates: int, candidate_ttl: int, positive_ttl: int, negative_ttl: int, lookup_timeout: float, max_lookups: int, run_budget: int, max_verified_per_entry: int, resolver: ?string, nameservers: list<string>}
  */
@@ -42,17 +43,25 @@ final class RdnsDefinitions
      */
     public static function register(ContainerBuilder $container, array $config, Reference $clock, Reference $events, Reference $logger): void
     {
-        /** @var array{rdns: RdnsConfig, privacy: array{ip_hash_secret: string}} $config */
+        /** @var array{rdns: RdnsConfig, privacy: array{ip_hash_secret: string}, decisions: array{store: string}} $config */
         $rdns = $config['rdns'];
+        if ($config['decisions']['store'] === 'dbal') {
+            // The purge clears the tables whatever rdns.enabled says, so turning the check off leaves no raw address
+            // behind (audit ZNW-L3).
+            $container->setDefinition(DbalRdnsCandidateStore::class, new Definition(DbalRdnsCandidateStore::class, [
+                new Reference(ServiceDefinitions::P . 'connection'),
+                new Reference(TableNames::class),
+                new Reference(WriteRunnerInterface::class),
+            ]));
+            $container->setAlias(RdnsCandidateStoreInterface::class, DbalRdnsCandidateStore::class);
+            $container->getDefinition(Purger::class)
+                ->setArgument('$rdns', new Reference(RdnsCandidateStoreInterface::class))
+                ->setArgument('$candidateTtl', $rdns['candidate_ttl'])
+                ->setArgument('$rdnsEnabled', $rdns['enabled']);
+        }
         if (!$rdns['enabled']) {
             return;
         }
-        $container->setDefinition(DbalRdnsCandidateStore::class, new Definition(DbalRdnsCandidateStore::class, [
-            new Reference(ServiceDefinitions::P . 'connection'),
-            new Reference(TableNames::class),
-            new Reference(WriteRunnerInterface::class),
-        ]));
-        $container->setAlias(RdnsCandidateStoreInterface::class, DbalRdnsCandidateStore::class);
         $container->setDefinition(DnsResolver::class, new Definition(DnsResolver::class, [array_values($rdns['nameservers']), $rdns['lookup_timeout']]));
         $container->setAlias(ReverseDnsResolverInterface::class, $rdns['resolver'] ?? DnsResolver::class);
         $container->setDefinition(RdnsVerifier::class, (new Definition(RdnsVerifier::class, [
@@ -76,9 +85,6 @@ final class RdnsDefinitions
             $rdns['max_candidates'],
         ]));
         $container->getDefinition(RequestClassifier::class)->setArgument('$rdnsTtl', $rdns['positive_ttl']);
-        $container->getDefinition(Purger::class)
-            ->setArgument('$rdns', new Reference(RdnsCandidateStoreInterface::class))
-            ->setArgument('$candidateTtl', $rdns['candidate_ttl']);
         if ($container->hasDefinition(AiGuardListener::class)) {
             $container->getDefinition(AiGuardListener::class)->setArgument('$rdns', new Reference(RdnsCandidateCapture::class));
         }

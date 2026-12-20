@@ -264,6 +264,12 @@ final class RdnsVerifierTest extends TestCase
         self::assertSame(['finder.crawler|192.0.2.2'], array_keys($this->candidates->candidates));
         self::assertTrue($this->candidates->isNegative('new', $this->clock->now()));
         self::assertFalse($this->candidates->isNegative('old', $this->clock->now()));
+
+        // Turned off: every candidate and negative goes, whatever its age (ZNW-L3).
+        $off = (new Purger(new RecordingDecisionStore(), new InMemoryStateStore(), new StaticConfigProvider(new AiGuardSettings()), $this->clock, rdns: $this->candidates, rdnsEnabled: false))->purge();
+        self::assertSame([1, 1], [$off['rdns_candidates'], $off['rdns_negatives']]);
+        self::assertSame([], $this->candidates->candidates);
+        self::assertSame([], $this->candidates->negatives);
     }
 
     #[Test]

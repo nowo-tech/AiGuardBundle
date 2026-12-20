@@ -25,13 +25,18 @@ use function sprintf;
  * entries expired or revoked more than `retention.allow_entries_days` ago (default 90, 0.2 S2), appeals after
  * `retention.appeals_days` (default 90, 0.2 S4: open ones are closed as expired with their message and contact
  * cleared, resolved ones are deleted), reverse-DNS candidates older than `rdns.candidate_ttl` and expired negative
- * hashes (0.2.1). Chunked deletes. When
+ * hashes (0.2.1; every row of both while `rdns.enabled` is off). Chunked deletes. When
  * the settings provider fails, the configured values apply (settings that delete data fail closed).
  */
 final readonly class Purger
 {
+    /** Seconds past the longest negative TTL (one day): a cut-off that deletes every row. */
+    private const PAST_EVERY_ROW = 2 * 86_400;
+
     /**
      * Creates the purger.
+     *
+     * @param bool $rdnsEnabled false: the reverse-DNS tables are emptied (the check was turned off)
      */
     public function __construct(
         private DecisionStoreInterface $decisions,
@@ -45,6 +50,7 @@ final readonly class Purger
         private ?AppealStoreInterface $appeals = null,
         private ?RdnsCandidateStoreInterface $rdns = null,
         private int $candidateTtl = 86_400,
+        private bool $rdnsEnabled = true,
     ) {
     }
 
@@ -63,7 +69,12 @@ final readonly class Purger
         }
         $now     = $this->clock->now();
         $appeals = $this->appeals?->purge($now->modify(sprintf('-%d days', $settings->appealsRetentionDays)), $now) ?? ['expired' => 0, 'deleted' => 0];
-        $rdns    = $this->rdns?->purge(new DateTimeImmutable('@' . ($now->getTimestamp() - $this->candidateTtl)), $now) ?? ['candidates' => 0, 'negatives' => 0];
+        // With rdns off every candidate and negative goes (the cut-offs lie past any row): no raw address outlives the
+        // feature (audit ZNW-L3).
+        $rdns = $this->rdns?->purge(
+            new DateTimeImmutable('@' . ($this->rdnsEnabled ? $now->getTimestamp() - $this->candidateTtl : $now->getTimestamp() + self::PAST_EVERY_ROW)),
+            new DateTimeImmutable('@' . ($now->getTimestamp() + ($this->rdnsEnabled ? 0 : self::PAST_EVERY_ROW))),
+        ) ?? ['candidates' => 0, 'negatives' => 0];
 
         return [
             'decisions'       => $this->decisions->purgeDecisions($now->modify(sprintf('-%d days', $settings->decisionsRetentionDays))),
