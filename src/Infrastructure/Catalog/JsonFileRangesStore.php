@@ -21,6 +21,7 @@ use function file_put_contents;
 use function is_array;
 use function is_dir;
 use function is_file;
+use function is_int;
 use function is_string;
 use function json_decode;
 use function json_encode;
@@ -90,7 +91,11 @@ final readonly class JsonFileRangesStore implements RangesStoreInterface
             foreach ($item->ranges->networks() as $network) {
                 $cidrs[] = (string) $network;
             }
-            $sources[] = ['url' => $item->source->url, 'format' => $item->source->format, 'fetched_at' => $item->fetchedAt->format(DATE_ATOM), 'hash' => $item->contentHash, 'prefixes' => $cidrs];
+            $source = ['url' => $item->source->url, 'format' => $item->source->format, 'fetched_at' => $item->fetchedAt->format(DATE_ATOM), 'hash' => $item->contentHash, 'prefixes' => $cidrs];
+            if ($item->verifiedAt !== []) {
+                $source['verified_at'] = $item->verifiedAt;
+            }
+            $sources[] = $source;
         }
         $directory = dirname($this->path);
         if (!is_dir($directory) && !@mkdir($directory, 0o775, true) && !is_dir($directory)) {
@@ -136,8 +141,16 @@ final readonly class JsonFileRangesStore implements RangesStoreInterface
             }
             $cidrs[] = $prefix;
         }
-        if ($fetched === false) {
+        $verified = $source['verified_at'] ?? [];
+        if ($fetched === false || !is_array($verified)) {
             throw $invalid;
+        }
+        $verifiedAt = [];
+        foreach ($verified as $address => $at) {
+            if (!is_int($at)) {
+                throw $invalid;
+            }
+            $verifiedAt[(string) $address] = $at;
         }
         try {
             $ranges = IpRangeSet::fromStrings($cidrs);
@@ -145,6 +158,6 @@ final readonly class JsonFileRangesStore implements RangesStoreInterface
             throw $invalid;
         }
 
-        return new SourceRanges(new RangeSource($source['url'], $source['format']), $ranges, $fetched, $source['hash']);
+        return new SourceRanges(new RangeSource($source['url'], $source['format']), $ranges, $fetched, $source['hash'], $verifiedAt);
     }
 }

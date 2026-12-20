@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "catalog_version": "9.0.0",
+  "operators": [
+    {"id": "finder", "group": "search_engine"},
+    {"id": "acme", "group": "ai"}
+  ],
+  "entries": [
+    {
+      "id": "finder.crawler", "operator": "finder", "product": "Finder Crawler", "purpose": "search",
+      "ua_tokens": ["FinderBot"], "robots_tokens": ["FinderBot"], "control_token": false, "honours_robots": "yes",
+      "verification": {"ranges": [], "dns_suffixes": ["crawl.finder.example"], "signature_agent": null},
+      "source": {"quality": "vendor"}
+    },
+    {
+      "id": "acme.lister", "operator": "acme", "product": "Acme Lister", "purpose": "training",
+      "ua_tokens": ["AcmeLister"], "robots_tokens": ["AcmeLister"], "control_token": false, "honours_robots": "yes",
+      "verification": {"ranges": [{"url": "https://ranges.example.com/lister.txt", "format": "cidr_text"}], "dns_suffixes": [], "signature_agent": null},
+      "source": {"quality": "vendor"}
+    }
+  ]
+}

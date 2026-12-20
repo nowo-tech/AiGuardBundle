@@ -10,10 +10,12 @@
   - [Client address](#client-address)
   - [Outbound downloads](#outbound-downloads)
   - [Feed poisoning](#feed-poisoning)
+  - [Reverse DNS](#reverse-dns)
   - [Failure behaviour](#failure-behaviour)
   - [Exact identifiers](#exact-identifiers)
   - [Challenge and pass](#challenge-and-pass)
   - [Appeals](#appeals)
+  - [Simulator](#simulator)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Permissions and exposure](#permissions-and-exposure)
@@ -35,7 +37,9 @@ database allow entries, the challenge verify endpoint and the appeal form.
 | Surface | Input | Trust |
 | --- | --- | --- |
 | Every request in a zone | User-Agent, client address (via trusted proxies), method, host, path, allowlisted headers | hostile |
-| Range feeds | JSON downloaded from the catalog's vendor URLs | third party |
+| Range feeds | JSON, SAIL (TOML subset) or CIDR text downloaded from the catalog's vendor URLs | third party |
+| DNS answers (0.2.1, opt-in) | PTR, A and AAAA records from the configured resolvers, read by the sync and `rdns:verify` only | third party |
+| Simulator page (0.2.1, opt-in) | User-Agent, address, method, host, path, route, headers typed by an admin | instance admins |
 | `catalog:import` | a local file chosen by an operator | operator |
 | Catalog data | the `ai-crawler-catalog` package (or `catalog.file`) | supply chain |
 | Appeal form and status page (0.2, opt-in) | reference, link and form tokens, message, contact e-mail, proof of work | hostile |
@@ -98,6 +102,25 @@ refused feed keeps the previous accepted ranges and is reported as `degraded`. A
 expansion accepts it with `catalog:import --accept-change`, which skips only the change-ratio checks (parsing, the
 empty check and the /8 or /16 floor stay).
 
+The `sail_toml` and `cidr_text` formats (0.2.1, opt-in through `catalog.formats`) share the 1 MiB body cap, the
+50 000 network cap and the gate. SAIL is read with a strict TOML subset (no inline tables, no multi-line strings,
+duplicate keys refused, arrays two levels deep), and only the sets of an `exhaustive = true` service named like the
+entry's tokens count: a partial list never turns legitimate traffic into `spoofed_bot`.
+
+### Reverse DNS
+
+Opt-in (`rdns.enabled`, 0.2.1). Lookups happen only in `catalog:sync` and `rdns:verify`, never on the request path;
+the request only adds a candidate after the response is sent. Verification is forward-confirmed: the PTR name must end
+with a catalog suffix at a label boundary (letters, digits and hyphens, at most 253 characters), and its A / AAAA
+records must contain the address, so a PTR record controlled by the address owner alone proves nothing. At most 3
+names per address; a run is bounded by `max_lookups` and `run_budget`, a lookup by `lookup_timeout`; the queue by
+`max_candidates` (oldest dropped). A failure, a timeout and a refusal all count as not verified and are remembered for
+`negative_ttl` as an HMAC, so a flood of claims from one address costs one lookup per hour. The built-in client checks
+the answer id, the echoed question, record lengths and bounds name compression (16 pointers, 255 bytes, 64 records);
+it talks DNS, not HTTP, so the outbound URL guard does not apply, and it only asks the resolvers of `rdns.nameservers`
+(env-only) or `/etc/resolv.conf`. A verified address can only make a claim `verified_bot`; reverse DNS never makes a
+request `spoofed_bot`. Raw candidate addresses are kept 24 hours at most.
+
 ### Failure behaviour
 
 Every exception inside the guard is caught: the request is allowed and an error is logged (`fail_open`), unless the
@@ -152,6 +175,15 @@ case-variant values never collapse into one aggregate.
 - Review: deciding needs `security.manage_roles`, a CSRF token and the version shown; the appeal's tenant is checked
   per record. Approve and its allow entry are written in one database unit, then compiled and audited. The resolve is
   a compare-and-set (`version`, state `open`), so two admins cannot both decide an appeal.
+
+### Simulator
+
+Opt-in (`ui.simulator`, 0.2.1). The page needs `security.manage_roles` and a CSRF token (POST), validates every field
+(address syntax, host name syntax, a path starting with `/` without control characters or spaces, a route name of
+`[A-Za-z0-9_.-]`, at most 10 allowlisted headers) and answers `Cache-Control: no-store` and `X-Robots-Tag: noindex`. It
+runs the classification in simulate mode: no decision row, aggregate, event, counter or reverse-DNS candidate is
+written; the access check of the page is the only trace, as for every admin page. Every value it prints, the typed
+User-Agent included, goes through Twig escaping.
 
 ## Secrets and cryptography
 
@@ -232,6 +264,8 @@ the sync never downloads catalog data, only the range feeds the installed catalo
   node.
 - A vendor that publishes wrong ranges verifies wrong addresses; the gate limits only implausible changes.
 - Until the first sync (or after `max_age_days`) spoofs are only `declared_bot`.
+- Reverse DNS proves only what the operator's DNS says. A claim of an entry checked by reverse DNS from an unverified
+  address stays `declared_bot`; block such claims by purpose if the zone needs it.
 - The ranges file is per node; a node whose sync fails serves older ranges until they go stale.
 - Allow entries reach the other nodes at their next compile (every minute when scheduled); a revoked entry keeps
   working there until then.

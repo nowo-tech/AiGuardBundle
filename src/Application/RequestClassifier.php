@@ -41,16 +41,21 @@ final readonly class RequestClassifier
     /** Weight of two operators' tokens in one User-Agent. */
     private const CONFLICT_WEIGHT = 3.0;
 
+    /** Evidence of a claim waiting for its reverse-DNS check (0.2.1). */
+    public const RDNS_PENDING = 'RDNS_PENDING';
+
     /**
      * @param iterable<DetectorInterface> $detectors evidence detectors (SPI)
      * @param int $maxAgeSeconds ranges older than this cannot prove a spoof (contract 4.2 step 3)
      * @param array<string, float> $evidenceWeights weight per evidence code, replacing the detector's weight
+     * @param int|null $rdnsTtl seconds a reverse-DNS verification counts (`rdns.positive_ttl`); null = `rdns` off
      */
     public function __construct(
         private iterable $detectors,
         private ClockInterface $clock,
         private int $maxAgeSeconds = 1_209_600,
         private array $evidenceWeights = [],
+        private ?int $rdnsTtl = null,
     ) {
     }
 
@@ -100,6 +105,10 @@ final readonly class RequestClassifier
             if ($ranges instanceof IpRangeSet && $ranges->contains($facts->clientIp)) {
                 return $this->verdict(VerdictClass::VerifiedBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id, 'IP_RANGE:' . $entry->id], $snapshot, $now);
             }
+            $verifiedAt = $this->rdnsTtl !== null && $entry->verifiesByReverseDns() ? $snapshot->rdnsVerifiedAt($entry->id, $facts->clientIp) : null;
+            if ($verifiedAt !== null && $now->getTimestamp() - $verifiedAt <= $this->rdnsTtl) {
+                return $this->verdict(VerdictClass::VerifiedBot, $entry, Confidence::certain(), ['UA_TOKEN:' . $entry->id, 'RDNS_VERIFIED:' . $entry->id], $snapshot, $now);
+            }
         }
         // Judge the first matched entry with fresh ranges, so an extra token without ranges cannot hide a spoof
         // (audit ZMG-L2); without one, the first entry with any ranges, then the first entry.
@@ -120,6 +129,10 @@ final readonly class RequestClassifier
         if (!$entry instanceof CatalogEntry) {
             $entry    = $stale ?? $entries[0];
             $evidence = $stale instanceof CatalogEntry ? ['UA_TOKEN:' . $entry->id, 'RANGES_STALE:' . $entry->id] : ['UA_TOKEN:' . $entry->id];
+            if (!$stale instanceof CatalogEntry && $this->rdnsTtl !== null && $entry->verifiesByReverseDns() && $facts->clientIp !== '') {
+                // Checked later by the sync (0.2.1), never here: the claim stays declared until the address is verified.
+                $evidence[] = self::RDNS_PENDING;
+            }
 
             return $this->verdict(VerdictClass::DeclaredBot, $entry, Confidence::certain(), $evidence, $snapshot, $now);
         }

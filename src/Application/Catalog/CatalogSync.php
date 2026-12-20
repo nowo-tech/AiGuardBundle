@@ -140,7 +140,7 @@ final readonly class CatalogSync
     {
         $previous = $accepted[$source->url] ?? null;
         try {
-            $ranges = $this->parser->parse($body);
+            $ranges = $this->parser->parse($body, $source->format, $this->tokensOf($source->url));
             $hash   = self::hashOf($ranges);
             if ($previous !== null && $previous->contentHash === $hash) {
                 $accepted[$source->url] = new SourceRanges($source, $previous->ranges, $now, $hash);
@@ -166,10 +166,11 @@ final readonly class CatalogSync
      */
     private function finish(array $accepted, array $states, array $updated, array $failed, bool $dryRun): SyncReport
     {
-        $version = self::version($this->data->version(), $accepted);
         if ($dryRun) {
-            return new SyncReport($version, $states, true);
+            return new SyncReport(self::version($this->data->version(), $accepted), $states, true);
         }
+        $accepted = self::withStoredRdns($accepted, $this->store);
+        $version  = self::version($this->data->version(), $accepted);
         $this->store->save($accepted);
         $this->states->record($states);
         $this->states->trim($this->keepStates);
@@ -191,6 +192,57 @@ final readonly class CatalogSync
         $this->logger->warning('AI guard catalog source refused; previous ranges kept.', ['source' => $source->url, 'code' => $exception->errorCode()]);
 
         return new CatalogState($source->url, $this->data->version(), $now, CatalogState::FAILED, null, 0, $exception->errorCode());
+    }
+
+    /**
+     * The accepted ranges with the reverse-DNS sources (0.2.1) as they are stored now: the verify run may have
+     * written them while the feeds were fetched, so they are read again just before the save instead of being
+     * written back from the copy loaded at the start. An unreadable store keeps the loaded copy.
+     *
+     * @param array<string, SourceRanges> $accepted
+     *
+     * @return array<string, SourceRanges>
+     */
+    public static function withStoredRdns(array $accepted, RangesStoreInterface $store): array
+    {
+        try {
+            $stored = $store->load();
+        } catch (CatalogException) {
+            return $accepted;
+        }
+        foreach ($accepted as $url => $ranges) {
+            if ($ranges->source->rdnsEntry() !== null) {
+                unset($accepted[$url]);
+            }
+        }
+        foreach ($stored as $url => $ranges) {
+            if ($ranges->source->rdnsEntry() !== null) {
+                $accepted[$url] = $ranges;
+            }
+        }
+
+        return $accepted;
+    }
+
+    /**
+     * The User-Agent tokens of the entries using a source (the service names a SAIL document is read for).
+     *
+     * @return list<string>
+     */
+    private function tokensOf(string $url): array
+    {
+        $tokens = [];
+        foreach ($this->data->entries() as $entry) {
+            foreach ($entry->rangeSources as $source) {
+                if ($source->url === $url) {
+                    foreach ($entry->uaTokens as $token) {
+                        $tokens[] = $token;
+                    }
+                }
+            }
+        }
+
+        return $tokens;
     }
 
     /**

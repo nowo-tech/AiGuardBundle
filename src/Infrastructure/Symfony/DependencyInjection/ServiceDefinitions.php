@@ -74,11 +74,13 @@ use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\ClassifyCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Command\PurgeCommand;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\AdminController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\PolicyController;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\SimulatorController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGuardZonePass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\AllowEntryFilterType;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\AllowEntryType;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\ConfirmChangeType;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\DecisionFilterType;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Form\SimulatorType;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\BlockedResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
@@ -131,8 +133,8 @@ use const PHP_URL_HOST;
  * @phpstan-import-type ZoneConfig from PolicyFactory
  * @phpstan-import-type AllowlistConfig from PolicyFactory
  *
- * @phpstan-type CatalogConfig array{file: ?string, snapshot_path: string, max_age_days: int, refresh_seconds: int, outbound: array{enabled: bool, hosts: list<string>, timeout: float, max_bytes: int, max_change_ratio: float}}
- * @phpstan-type UiConfig array{enabled: bool, path_prefix: string, layout: ?string, per_page: int}
+ * @phpstan-type CatalogConfig array{file: ?string, snapshot_path: string, max_age_days: int, refresh_seconds: int, formats: list<string>, outbound: array{enabled: bool, hosts: list<string>, timeout: float, max_bytes: int, max_change_ratio: float}}
+ * @phpstan-type UiConfig array{enabled: bool, path_prefix: string, layout: ?string, per_page: int, simulator: bool}
  * @phpstan-type SecurityConfig array{access_roles: list<string>, manage_roles: list<string>, access_checker: ?string, allow_unauthenticated: bool}
  * @phpstan-type Config array{enabled: bool, mode: string, exempt_paths: list<string>, zones: array<string, ZoneConfig>, allowlist: AllowlistConfig, evidence_weights: array<string, float>, config_provider: ?string, tenant_resolver: ?string, tenant_policy_provider: ?string, catalog: CatalogConfig, decisions: array{store: string, transport: string, sample_rate: float, event_sample_rate: float}, retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int, catalog_states_per_source: int, appeals_days: int}, privacy: array{ip_hash_secret: string, store_ua_excerpt: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, write_unit: array{max_attempts: int}, ui: UiConfig, security: SecurityConfig, audit: array{auditkit: bool, sink: ?string, log_level: string}, challenge: array{pass_ttl: int, path: string, provider: string}, appeals: array{enabled: bool, collect_contact: bool, allow_days: int}, runtime: array<string, array{source: string, key: string, on_error: string, provider?: string|null}>}
  */
@@ -254,6 +256,7 @@ final class ServiceDefinitions
             }
             $container->setDefinition($command, $definition);
         }
+        RdnsDefinitions::register($container, $config, $clock, $events, $logger);
     }
 
     /**
@@ -300,7 +303,7 @@ final class ServiceDefinitions
      */
     private static function catalog(ContainerBuilder $container, array $catalog, int $keepStates, Reference $clock, Reference $events, Reference $logger): void
     {
-        $container->setDefinition(PackageCatalogData::class, new Definition(PackageCatalogData::class, [$catalog['file']]));
+        $container->setDefinition(PackageCatalogData::class, new Definition(PackageCatalogData::class, [$catalog['file'], array_values($catalog['formats'])]));
         $container->setAlias(CatalogDataInterface::class, PackageCatalogData::class);
         $container->setDefinition(JsonFileRangesStore::class, new Definition(JsonFileRangesStore::class, [$catalog['snapshot_path']]));
         $container->setAlias(RangesStoreInterface::class, JsonFileRangesStore::class);
@@ -430,7 +433,7 @@ final class ServiceDefinitions
     private static function ui(ContainerBuilder $container, array $ui, array $security, array $zones, Reference $clock, bool $allowEntries = false): void
     {
         $container->setParameter(self::P . 'ui.enabled', $ui['enabled']);
-        $container->setDefinition(AiGuardRouteLoader::class, (new Definition(AiGuardRouteLoader::class, [$ui['enabled'] ? $ui['path_prefix'] : null, '%kernel.environment%', $allowEntries, '%' . ChallengeDefinitions::PATH_PARAMETER . '%']))->addTag('routing.loader'));
+        $container->setDefinition(AiGuardRouteLoader::class, (new Definition(AiGuardRouteLoader::class, [$ui['enabled'] ? $ui['path_prefix'] : null, '%kernel.environment%', $allowEntries, '%' . ChallengeDefinitions::PATH_PARAMETER . '%']))->setArgument('$simulator', $ui['enabled'] && $ui['simulator'])->addTag('routing.loader'));
         if (!$ui['enabled']) {
             return;
         }
@@ -465,7 +468,7 @@ final class ServiceDefinitions
         ]))->setPublic(true);
         $container->setDefinition(DecisionFilterType::class, (new Definition(DecisionFilterType::class))->addTag('form.type'));
         $container->setDefinition(OverviewReport::class, new Definition(OverviewReport::class, [new Reference(DecisionReaderInterface::class), $clock]));
-        $container->setDefinition(AdminPages::class, new Definition(AdminPages::class, [new Reference('router'), $ui['layout'], $allowEntries]));
+        $container->setDefinition(AdminPages::class, (new Definition(AdminPages::class, [new Reference('router'), $ui['layout'], $allowEntries]))->setArgument('$simulator', $ui['simulator']));
         foreach ([AllowEntryType::class, AllowEntryFilterType::class, ConfirmChangeType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
         }
@@ -485,6 +488,18 @@ final class ServiceDefinitions
             $allowEntries ? new Reference(AllowEntriesStoreInterface::class) : null,
             $ui['per_page'],
         ]))->addTag('controller.service_arguments')->setPublic(true));
+        if ($ui['simulator']) {
+            $container->setDefinition(SimulatorType::class, (new Definition(SimulatorType::class))->addTag('form.type'));
+            $container->setDefinition(SimulatorController::class, (new Definition(SimulatorController::class, [
+                new Reference(AiGuardGuard::class),
+                new Reference(GuardRequest::class),
+                new Reference(PolicyPages::class),
+                new Reference('twig'),
+                new Reference('form.factory'),
+                new Reference('translator'),
+                new Reference('router'),
+            ]))->addTag('controller.service_arguments')->setPublic(true));
+        }
         $container->setDefinition(AdminController::class, (new Definition(AdminController::class, [
             new Reference(AiGuardGuard::class),
             new Reference(DecisionReaderInterface::class),

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>ai_guard_rdns_negative (0.2.1; the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardRdnsNegative" table="ai_guard_rdns_negative" read-only="true">
+        <indexes>
+            <index name="ai_guard_rdns_negative_expires_idx" columns="expires_at"/>
+        </indexes>
+        <id name="addrHash" type="string" column="addr_hash" length="64">
+            <options>
+                <option name="fixed">true</option>
+            </options>
+        </id>
+        <field name="entryId" type="string" column="entry_id" length="64"/>
+        <field name="expiresAt" type="datetime_immutable" column="expires_at"/>
+    </entity>
+</doctrine-mapping>

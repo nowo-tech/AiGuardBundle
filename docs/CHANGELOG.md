@@ -7,6 +7,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Reverse-DNS verification of catalog entries that publish no range feed (`rdns.enabled: false` by default; needs
+  `decisions.store: dbal`). A claim of such an entry stays `declared_bot` with `RDNS_PENDING`, and its address is
+  written as a candidate after the response (never a lookup, a database read or a lock on the request path, never in
+  the Messenger message). `nowo:ai-guard:catalog:sync` and the new `nowo:ai-guard:rdns:verify` check the oldest
+  candidates with forward-confirmed reverse DNS (PTR name ending with a catalog suffix at a label boundary, forward
+  A / AAAA containing the address; at most 3 names), within `rdns.max_lookups` and `rdns.run_budget`. Verified
+  addresses are stored in the ranges file as the source `rdns:<entry>` (at most `rdns.max_verified_per_entry`) and make
+  a claim `verified_bot` with `RDNS_VERIFIED:<entry>` for `rdns.positive_ttl`; failures are remembered for
+  `rdns.negative_ttl` as an HMAC of the entry and the address. Reverse DNS never makes a request `spoofed_bot`.
+- New tables `ai_guard_rdns_candidate` (entry, address, first seen; purged after `rdns.candidate_ttl`, at most 24
+  hours) and `ai_guard_rdns_negative` (keyed hash, entry, expiry), with read-only ORM mappings (attributes and XML).
+- Built-in DNS client (`DnsResolver`, UDP with a TCP retry on truncation, the resolvers of `rdns.nameservers` or
+  `/etc/resolv.conf`, answer id and question checked, name compression bounded) behind the new
+  `ReverseDnsResolverInterface` port (`rdns.resolver` replaces it); port `RdnsCandidateStoreInterface`; event
+  `AiRdnsVerified`; `catalog:sync --no-rdns`.
+- Range formats `sail_toml` (a strict TOML subset; only the prefix sets of an `exhaustive = true` service named like
+  the entry's User-Agent tokens) and `cidr_text` (one address or CIDR per line), opt-in with `catalog.formats`
+  (default `[prefixes_json]`). Same caps (1 MiB, 50 000 networks) and plausibility gate as `prefixes_json`.
+- Simulator page (`ui.simulator: false` by default): what a User-Agent, address, method, host, path, route and
+  allowlisted headers would be classified and decided as, without storing, counting or dispatching anything. Needs
+  `security.manage_roles` and a CSRF token; 10 locales.
+
+### Changed
+
+- The catalog status shows a source in a format that is not read as `unsupported`.
+- `nowo:ai-guard:purge` also deletes old reverse-DNS candidates and expired negatives (when `rdns.enabled`).
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

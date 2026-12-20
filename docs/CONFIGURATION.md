@@ -9,6 +9,8 @@
 - [Allowlist](#allowlist)
 - [Evidence scoring](#evidence-scoring)
 - [Catalog and ranges](#catalog-and-ranges)
+- [Range formats](#range-formats)
+- [Reverse DNS](#reverse-dns)
 - [Rate-limit counters](#rate-limit-counters)
 - [Decisions and retention](#decisions-and-retention)
 - [Privacy](#privacy)
@@ -49,6 +51,7 @@ nowo_ai_guard:
         snapshot_path: '%kernel.project_dir%/var/ai_guard/ranges.json'
         max_age_days: 14          # older ranges cannot prove a spoof
         refresh_seconds: 5        # how often a worker checks the ranges file stamp
+        formats: [prefixes_json]  # 0.2.1: range formats read (prefixes_json, sail_toml, cidr_text)
         outbound:
             enabled: true         # env-only; false = air-gapped (catalog:import only)
             hosts: []             # env-only; default: the hosts of the catalog sources
@@ -80,6 +83,7 @@ nowo_ai_guard:
         path_prefix: /admin/ai-guard
         layout: ~                 # Twig layout of the pages (null: nowo_ui_kit.layouts.admin)
         per_page: 25              # 5..200
+        simulator: false          # 0.2.1: the simulator page (needs security.manage_roles; stores nothing)
     security:                     # REQ-UI-002 house access pattern
         access_roles: [ROLE_ADMIN]    # view the pages
         manage_roles: [ROLE_ADMIN]    # change allow entries, zone modes and runtime settings
@@ -105,6 +109,18 @@ nowo_ai_guard:
             per_minute: 30        # verify attempts per minute and client /24 or /48
             global_per_minute: 600   # verify attempts per minute for the whole site (counted first)
             cache_pool: cache.app # counters: a dedicated pool that drops expired items (see "Rate-limit counters")
+    rdns:                         # 0.2.1: reverse-DNS check of entries without a range feed (needs decisions.store: dbal)
+        enabled: false
+        max_candidates: 5000      # addresses waiting for a check (the oldest are dropped first)
+        candidate_ttl: 86400      # seconds a waiting address is kept, 60..86400 (purged after)
+        positive_ttl: 604800      # seconds a verified address counts, 3600..2592000
+        negative_ttl: 3600        # seconds a failed address is not checked again, 60..86400
+        lookup_timeout: 1.0       # seconds per lookup, 0.1..5
+        max_lookups: 500          # DNS lookups per run
+        run_budget: 60            # seconds per run
+        max_verified_per_entry: 1000   # verified addresses kept per entry (newest first)
+        resolver: ~               # service id: ReverseDnsResolverInterface (default: the built-in DNS client)
+        nameservers: []           # env-only; resolver addresses (at most 3; empty: /etc/resolv.conf)
     appeals:                      # 0.2: the appeal form of the 403 and challenge pages (needs allowlist.database)
         enabled: false
         path: /_ai-guard/appeal   # {path}/{reference} and {path}/{reference}/status (public, exempt)
@@ -237,6 +253,46 @@ most every `refresh_seconds`) and at least every 60 seconds whatever the stamp. 
 is refused when it is empty, has a network broader than /8 (IPv4) or /16 (IPv6), or changes its prefix count by more
 than `max_change_ratio`.
 
+## Range formats
+
+`catalog.formats` lists the range formats the sync reads (0.2.1). The default is `[prefixes_json]`, so an upgrade
+changes nothing; a source in a format that is not listed shows as `unsupported` and is skipped with
+`FORMAT_NOT_SUPPORTED`.
+
+| Format | Body |
+| --- | --- |
+| `prefixes_json` | a JSON object with a `prefixes` list of `ipv4Prefix` / `ipv6Prefix` |
+| `sail_toml` | a SAIL document: `[[prefix_sets]]` (`name`, `ipv4_prefixes`, `ipv6_prefixes`) and `[[services]]` (`name`, `exhaustive`, `prefix_sets`) |
+| `cidr_text` | one address or CIDR per line; `#` starts a comment |
+
+SAIL is read with a strict TOML subset (comments, tables, arrays of tables, strings, booleans, numbers, dates as text,
+arrays two levels deep): inline tables, multi-line strings and duplicate keys refuse the document. Only the prefix sets
+of a service whose name is one of the entry's User-Agent tokens and that says `exhaustive = true` are read, because only
+a complete list can prove a spoof; a document without such a service is refused. A document without `[[services]]`
+contributes all of its sets. Every format has the same caps as `prefixes_json` (1 MiB body, 50 000 networks) and goes
+through the same plausibility gate.
+
+## Reverse DNS
+
+Some operators publish no ranges and document reverse DNS instead (`verification.dns_suffixes` in the catalog). With
+`rdns.enabled: true` (0.2.1, off by default) a claim of such an entry stays `declared_bot` with the evidence
+`RDNS_PENDING`, and its address is written as a candidate after the response is sent (`kernel.terminate`, never in the
+Messenger message). The request path does no DNS lookup, no database read and takes no lock.
+
+`nowo:ai-guard:catalog:sync` (unless `--no-rdns`, `--source` or `--dry-run`) and `nowo:ai-guard:rdns:verify` check the
+oldest candidates with forward-confirmed reverse DNS: the PTR name must end with one of the entry's suffixes at a label
+boundary, and its A / AAAA records must contain the address. At most 3 PTR names per address are followed. A run stops
+at `max_lookups` lookups or after `run_budget` seconds; the rest waits for the next run. Each lookup has
+`lookup_timeout` seconds across the resolvers. A verified address is written to the ranges file as the synthetic
+source `rdns:<entry>` with its verification time, so every worker reads it from memory; for `positive_ttl` seconds a
+claim from that address is `verified_bot` with `RDNS_VERIFIED:<entry>`. A failed check (also a timeout or an error) is
+remembered for `negative_ttl` seconds as a keyed hash of the entry and the address (`privacy.ip_hash_secret`). An address
+outside the verified set is never `spoofed_bot`: reverse DNS can be missing for legitimate traffic.
+
+Schedule `nowo:ai-guard:rdns:verify` every few minutes and `nowo:ai-guard:purge` daily; the purge deletes candidates
+older than `candidate_ttl` and expired negatives. `rdns.resolver` replaces the built-in DNS client (UDP, TCP on
+truncation, the resolvers of `nameservers` or `/etc/resolv.conf`).
+
 ## Rate-limit counters
 
 The verify endpoint (`challenge.rate_limit`) and the appeal form (`appeals.rate_limit`) count in a PSR-6 pool under
@@ -325,7 +381,7 @@ See [USAGE.md](USAGE.md#tenants).
 ## Admin pages
 
 `ui.enabled: true` registers the admin pages under `ui.path_prefix` (overview, decisions, decision, zones, zone,
-settings, catalog, and with `allowlist.database` the allowlist); import them once with `resource: .` and `type: nowo_ai_guard` in your routes. The build fails without
+settings, catalog, with `allowlist.database` the allowlist, and with `ui.simulator` the simulator); import them once with `resource: .` and `type: nowo_ai_guard` in your routes. The build fails without
 UiKit, FormKit, TwigBundle, SecurityBundle (unless `security.allow_unauthenticated`), `framework.form`, the
 translator or `framework.csrf_protection`.
 
@@ -342,6 +398,9 @@ Changes (new and revoked allow entries, zone modes, settings) need `security.man
 refused when the value changed since the form was shown, and are checked again with the tenant of the entry. They
 open in deferred dialogs (UiKit remote form dialog); the same URLs serve full pages without JavaScript. Every change is
 recorded with its actor: see [the audit trail](USAGE.md#audit-trail).
+
+The simulator (`ui.simulator: true`, 0.2.1) needs `security.manage_roles`, because it shows how every rule treats any
+request. See [USAGE.md](USAGE.md#simulator).
 
 ## Challenge
 

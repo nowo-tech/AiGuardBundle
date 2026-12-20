@@ -15,7 +15,8 @@ final readonly class CatalogEntry
      * @param list<string> $uaTokens User-Agent tokens (matched case-insensitively on word boundaries)
      * @param list<string> $robotsTokens robots.txt tokens
      * @param list<RangeSource> $rangeSources vendor ranges files
-     * @param list<string> $dnsSuffixes documented reverse DNS suffixes (used from 0.2, asynchronously)
+     * @param list<string> $dnsSuffixes documented reverse DNS suffixes (0.2.1: checked in the sync, never on the request
+     *                                  path, for entries without a readable range feed)
      */
     public function __construct(
         public string $id,
@@ -46,5 +47,14 @@ final readonly class CatalogEntry
         }
 
         return false;
+    }
+
+    /**
+     * Whether claims of this entry are verified by reverse DNS (0.2.1): documented DNS suffixes and no range feed this
+     * version reads (a feed, when there is one, is the stronger proof).
+     */
+    public function verifiesByReverseDns(): bool
+    {
+        return $this->dnsSuffixes !== [] && !$this->publishesRanges();
     }
 }

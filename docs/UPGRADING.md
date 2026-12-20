@@ -2,6 +2,10 @@
 
 ## Table of contents
 
+- [To 0.2.1](#to-021)
+  - [Reverse-DNS tables](#reverse-dns-tables)
+  - [Range formats](#range-formats)
+  - [Simulator](#simulator)
 - [To 0.2.0](#to-020)
   - [Decision reference column](#decision-reference-column)
   - [Admin pages](#admin-pages)
@@ -15,6 +19,73 @@
   - [Tables](#tables)
   - [Configuration](#configuration)
   - [Breaking changes](#breaking-changes)
+
+## To 0.2.1
+
+Nothing changes until you turn a feature on: reverse DNS, the new range formats and the simulator are off by default.
+
+### Reverse-DNS tables
+
+Two tables are added for `rdns.enabled` (they are mapped whether or not it is on, so `doctrine:migrations:diff`
+creates them). Generate your migration from the mapping; on MySQL it amounts to:
+
+```sql
+CREATE TABLE nowo_ai_guard_rdns_candidate (
+    entry_id VARCHAR(64) NOT NULL,
+    address VARCHAR(45) NOT NULL,
+    first_seen DATETIME NOT NULL,
+    INDEX nowo_ai_guard_rdns_candidate_seen_idx (first_seen),
+    PRIMARY KEY (entry_id, address)
+);
+CREATE TABLE nowo_ai_guard_rdns_negative (
+    addr_hash CHAR(64) NOT NULL,
+    entry_id VARCHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    INDEX nowo_ai_guard_rdns_negative_expires_idx (expires_at),
+    PRIMARY KEY (addr_hash)
+);
+```
+
+The identifier columns use the exact binary collation on MySQL and MariaDB, as the other tables do. Then:
+
+```yaml
+# config/packages/nowo_ai_guard.yaml
+nowo_ai_guard:
+    rdns:
+        enabled: true
+        # nameservers: ['%env(csv:AI_GUARD_RDNS_NAMESERVERS)%']   # optional; default /etc/resolv.conf
+```
+
+Schedule `php bin/console nowo:ai-guard:rdns:verify` every few minutes (or rely on the daily `catalog:sync`) and keep
+`nowo:ai-guard:purge` daily: it now deletes candidates older than `rdns.candidate_ttl` (24 hours at most). The verified
+addresses live in the ranges file (`catalog.snapshot_path`), so on several nodes run the check on every node, as the
+sync. Entries of the installed catalog that publish ranges are not affected.
+
+### Range formats
+
+`catalog.formats` (default `[prefixes_json]`) adds `sail_toml` and `cidr_text`. A source in a format that is not listed
+keeps showing in the catalog status, now as `unsupported`:
+
+```yaml
+nowo_ai_guard:
+    catalog:
+        formats: [prefixes_json, sail_toml]
+```
+
+A host `catalog.file` may name `cidr_text` sources; the installed catalog package lists `prefixes_json` and
+`sail_toml` ones.
+
+### Simulator
+
+```yaml
+nowo_ai_guard:
+    ui:
+        enabled: true
+        simulator: true
+```
+
+The page is `{ui.path_prefix}/simulator` and needs `security.manage_roles`. The routes are loaded by the existing
+`type: nowo_ai_guard` import; nothing else to change.
 
 ## To 0.2.0
 

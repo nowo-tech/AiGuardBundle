@@ -14,7 +14,7 @@ use function str_starts_with;
 /**
  * Completes the bundle's mapping when Doctrine loads it (contract section 13.1): the table and index names get the
  * configured prefix (REQ-ORM-002), and on MySQL / MariaDB the identifier columns (ids, zone, tenant, classes, actions, hashes,
- * source URLs, allow entry kinds, values, actors, active keys, appeal network and contact keys) are binary NO PAD (`utf8mb4_0900_bin` / `utf8mb4_nopad_bin`), so `Acme` never matches `acme `
+ * source URLs, allow entry kinds, values, actors, active keys, appeal network and contact keys, reverse-DNS candidate addresses and hashes) are binary NO PAD (`utf8mb4_0900_bin` / `utf8mb4_nopad_bin`), so `Acme` never matches `acme `
  * (REQ-SEC-006). PostgreSQL and SQLite compare exactly by default. Schema tools and a host's drift gate therefore see the tables
  * exactly as the bundle creates them.
  */
@@ -24,7 +24,7 @@ final readonly class SchemaMetadataListener
     private const ENTITY_NAMESPACE = 'Nowo\\AiGuardBundle\\Infrastructure\\Doctrine\\Entity\\';
 
     /** Exact-key columns (by field name). */
-    private const EXACT_FIELDS = ['id', 'zone', 'tenantRef', 'verdictClass', 'operatorId', 'entryId', 'action', 'wouldAction', 'reasonCode', 'ipPrefixHash', 'uaHash', 'keyEpoch', 'day', 'sourceUrl', 'status', 'contentHash', 'errorCode', 'correlationId', 'reference', 'kind', 'value', 'source', 'appealId', 'createdBy', 'revokedBy', 'activeKey', 'decisionId', 'allowKey', 'contactHash', 'resolvedBy', 'allowEntryId', 'openKey'];
+    private const EXACT_FIELDS = ['id', 'zone', 'tenantRef', 'verdictClass', 'operatorId', 'entryId', 'action', 'wouldAction', 'reasonCode', 'ipPrefixHash', 'uaHash', 'keyEpoch', 'day', 'sourceUrl', 'status', 'contentHash', 'errorCode', 'correlationId', 'reference', 'kind', 'value', 'source', 'appealId', 'createdBy', 'revokedBy', 'activeKey', 'decisionId', 'allowKey', 'contactHash', 'resolvedBy', 'allowEntryId', 'openKey', 'address', 'addrHash'];
 
     /**
      * @param string $prefix the table prefix (`doctrine.table_prefix`)

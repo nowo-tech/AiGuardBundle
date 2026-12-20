@@ -18,6 +18,7 @@
 - [Console](#console)
 - [Reading the stored data](#reading-the-stored-data)
 - [Admin pages](#admin-pages)
+- [Simulator](#simulator)
 - [Allow entries](#allow-entries)
 - [Audit trail](#audit-trail)
 - [Personal data requests](#personal-data-requests)
@@ -234,7 +235,8 @@ zone, for `appeals.allow_days`.
 ## Console
 
 ```bash
-php bin/console nowo:ai-guard:catalog:sync [--source=URL] [--dry-run]
+php bin/console nowo:ai-guard:catalog:sync [--source=URL] [--dry-run] [--no-rdns]
+php bin/console nowo:ai-guard:rdns:verify              # 0.2.1, with rdns.enabled: every few minutes
 php bin/console nowo:ai-guard:catalog:import URL FILE [--dry-run] [--accept-change]
 php bin/console nowo:ai-guard:catalog:status
 php bin/console nowo:ai-guard:classify --ua='...' [--ip=...] [--path=/] [--host=...] [--method=GET] [--route=...]
@@ -247,7 +249,10 @@ php bin/console nowo:ai-guard:allowlist:revoke ID
 php bin/console nowo:ai-guard:personal-data count|export|erase --contact=EMAIL | --tenant=REF
 ```
 
-`classify` shows the zone, verdict, evidence and decision a request would get, without recording it.
+`classify` shows the zone, verdict, evidence and decision a request would get, without recording it. With
+`rdns.enabled`, `catalog:sync` also runs the reverse-DNS check after the feeds (not with `--source`, `--dry-run` or
+`--no-rdns`); `rdns:verify` runs only the check. Both print the checked, verified, rejected, skipped and expired
+counts, the lookups made, and whether a budget stopped the run.
 
 ## Reading the stored data
 
@@ -280,6 +285,18 @@ read as `1`, `O` as `0`). The pages render the UiKit scaffolds (themed once for 
 
 Change forms need `security.manage_roles`, open in a dialog and refuse a value that changed since they were shown.
 Without a runtime settings writer the zone mode and settings forms are replaced by a read-only notice.
+
+## Simulator
+
+With `ui.enabled` and `ui.simulator: true` (0.2.1), `{prefix}/simulator` asks for a User-Agent, a client address, a
+method, a host (empty: the current one), a path (the query string is ignored), an optional route name and optional
+headers (one `Name: value` per line, at most 10, only the headers the classifier reads: `accept`, `accept-language`,
+`accept-encoding`, `sec-fetch-mode`, `sec-fetch-site`, `sec-fetch-dest`, `sec-ch-ua`, `signature-agent`,
+`signature-input`, `from`). It shows the zone and mode, the class, entry, operator, purpose, confidence, evidence,
+action, would-be action, reason, rule and catalog version, or that the request would not be classified (global mode or
+zone off, exempt path). It runs the request-path use case in simulate mode, the same as `nowo:ai-guard:classify`:
+nothing is stored or counted, no event is dispatched and no reverse-DNS candidate is written. The page needs
+`security.manage_roles` and a CSRF token, and prints every value escaped.
 
 ## Allow entries
 

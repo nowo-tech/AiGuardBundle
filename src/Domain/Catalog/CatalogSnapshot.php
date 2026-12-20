@@ -11,6 +11,7 @@ use function array_keys;
 use function array_map;
 use function array_values;
 use function implode;
+use function inet_pton;
 use function preg_match_all;
 use function preg_quote;
 use function strlen;
@@ -37,6 +38,9 @@ final readonly class CatalogSnapshot
 
     /** @var array<string, DateTimeImmutable> oldest fetch of the entry's sources */
     private array $fetchedByEntry;
+
+    /** @var array<string, array<string, int>> entry id => packed address => Unix time of its reverse-DNS verification */
+    private array $rdnsByEntry;
 
     /**
      * @param string $version catalog version plus a hash of the accepted ranges
@@ -71,6 +75,20 @@ final readonly class CatalogSnapshot
                 $fetch[$entry->id]  = $oldest;
             }
         }
+        $rdns = [];
+        foreach ($sources as $accepted) {
+            $entryId = $accepted->source->rdnsEntry();
+            if ($entryId === null || !isset($byId[$entryId])) {
+                continue;
+            }
+            foreach ($accepted->verifiedAt as $address => $verifiedAt) {
+                $packed = @inet_pton((string) $address);
+                if ($packed !== false) {
+                    $rdns[$entryId][$packed] = $verifiedAt;
+                }
+            }
+        }
+        $this->rdnsByEntry    = $rdns;
         $this->entries        = $byId;
         $this->tokens         = $tokens;
         $this->rangesByEntry  = $ranges;
@@ -131,6 +149,17 @@ final readonly class CatalogSnapshot
     public function rangesFetchedAt(string $entryId): ?DateTimeImmutable
     {
         return $this->fetchedByEntry[$entryId] ?? null;
+    }
+
+    /**
+     * When the reverse-DNS check (0.2.1) verified that an address belongs to an entry's operator (Unix time), or null.
+     * An O(1) lookup in memory: no DNS on the request path.
+     */
+    public function rdnsVerifiedAt(string $entryId, string $ip): ?int
+    {
+        $packed = $ip === '' ? false : @inet_pton(Cidr::unmap($ip));
+
+        return $packed === false ? null : $this->rdnsByEntry[$entryId][$packed] ?? null;
     }
 
     /**

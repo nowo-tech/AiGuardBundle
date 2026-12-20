@@ -55,9 +55,24 @@ Appeals (0.2, `appeals.enabled`) are the only place a visitor writes something. 
 The form tells the visitor not to write personal details, and that only a keyed hash of the network is kept. The
 appeal rate limits keep counters per keyed hash of the network and of the reference in the cache pool for an hour.
 
+Reverse-DNS checks (0.2.1, `rdns.enabled`, off by default) are the one place a raw address is kept, because a reverse
+lookup needs it:
+
+| Data | Content | Kept |
+| --- | --- | --- |
+| `ai_guard_rdns_candidate` | the catalog entry id, the client address of a `declared_bot` claim of an entry checked by reverse DNS, the time first seen | until the next check, at most `rdns.candidate_ttl` (24 hours, the most allowed); the purge deletes older rows |
+| `ai_guard_rdns_negative` | HMAC-SHA256 of the entry id and the address under `privacy.ip_hash_secret`, the entry id, the expiry | `rdns.negative_ttl` (1 hour by default) |
+| ranges file, source `rdns:<entry>` | the verified crawler addresses and their verification time | `rdns.positive_ttl` (7 days by default), at most `rdns.max_verified_per_entry` per entry |
+
+Only claims of such entries are captured (a User-Agent that names the crawler), never ordinary visitors, and only after
+the response is sent; the address never goes into the Messenger message. A verified address belongs to the crawler's
+operator network, as its reverse DNS proves.
+
+The simulator page (0.2.1) stores nothing: no decision row, no aggregate, no event, no candidate.
+
 ## What is never stored
 
-The client address, the full path or query string, cookies, authorization headers, request bodies and the user
+The client address (except the reverse-DNS candidates above), the full path or query string, cookies, authorization headers, request bodies and the user
 identity. Request headers reach detectors only through an allowlist.
 
 ## The address hash
@@ -77,6 +92,9 @@ against a hash. Keep `ip_hash_secret` in the environment; rotating it starts new
 | Expired and revoked allow entries | 90 days after expiry or revoke | `retention.allow_entries_days` (1..365) |
 | Unanswered appeals | closed as expired after 90 days, message and contact cleared | `retention.appeals_days` (1..365) |
 | Reviewed and expired appeals | 90 days after the review or the expiry | `retention.appeals_days` |
+| Reverse-DNS candidates | 24 hours at most | `rdns.candidate_ttl` (60..86400 seconds) |
+| Reverse-DNS negatives | 1 hour | `rdns.negative_ttl` (60..86400 seconds) |
+| Verified crawler addresses | 7 days | `rdns.positive_ttl` |
 
 `nowo:ai-guard:purge` deletes in chunks; schedule it daily.
 

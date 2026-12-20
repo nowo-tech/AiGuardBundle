@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Application;
 
+use DateTimeImmutable;
 use Nowo\AiGuardBundle\Domain\Model\AiGuardSettings;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\AllowEntriesStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\AppealStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogStateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -22,7 +24,8 @@ use function sprintf;
  * after `retention.aggregates_days` (default 400), catalog states beyond the newest per source, database allow
  * entries expired or revoked more than `retention.allow_entries_days` ago (default 90, 0.2 S2), appeals after
  * `retention.appeals_days` (default 90, 0.2 S4: open ones are closed as expired with their message and contact
- * cleared, resolved ones are deleted). Chunked deletes. When
+ * cleared, resolved ones are deleted), reverse-DNS candidates older than `rdns.candidate_ttl` and expired negative
+ * hashes (0.2.1). Chunked deletes. When
  * the settings provider fails, the configured values apply (settings that delete data fail closed).
  */
 final readonly class Purger
@@ -40,13 +43,15 @@ final readonly class Purger
         private AiGuardSettings $fallback = new AiGuardSettings(),
         private LoggerInterface $logger = new NullLogger(),
         private ?AppealStoreInterface $appeals = null,
+        private ?RdnsCandidateStoreInterface $rdns = null,
+        private int $candidateTtl = 86_400,
     ) {
     }
 
     /**
      * Deletes what is past retention; returns the counts by kind.
      *
-     * @return array{decisions: int, aggregates: int, catalog_states: int, allow_entries: int, appeals_expired: int, appeals: int}
+     * @return array{decisions: int, aggregates: int, catalog_states: int, allow_entries: int, appeals_expired: int, appeals: int, rdns_candidates: int, rdns_negatives: int}
      */
     public function purge(): array
     {
@@ -58,6 +63,7 @@ final readonly class Purger
         }
         $now     = $this->clock->now();
         $appeals = $this->appeals?->purge($now->modify(sprintf('-%d days', $settings->appealsRetentionDays)), $now) ?? ['expired' => 0, 'deleted' => 0];
+        $rdns    = $this->rdns?->purge(new DateTimeImmutable('@' . ($now->getTimestamp() - $this->candidateTtl)), $now) ?? ['candidates' => 0, 'negatives' => 0];
 
         return [
             'decisions'       => $this->decisions->purgeDecisions($now->modify(sprintf('-%d days', $settings->decisionsRetentionDays))),
@@ -66,6 +72,8 @@ final readonly class Purger
             'allow_entries'   => $this->allowEntries?->purge($now->modify(sprintf('-%d days', $settings->allowEntriesRetentionDays))) ?? 0,
             'appeals_expired' => $appeals['expired'],
             'appeals'         => $appeals['deleted'],
+            'rdns_candidates' => $rdns['candidates'],
+            'rdns_negatives'  => $rdns['negatives'],
         ];
     }
 }

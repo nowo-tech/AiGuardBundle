@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\AiGuardBundle\Infrastructure\Dbal;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Nowo\AiGuardBundle\Domain\Port\RdnsCandidateStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\WriteRunnerInterface;
+use Nowo\AiGuardBundle\Domain\Rdns\RdnsCandidate;
+
+use function is_numeric;
+use function is_string;
+use function max;
+use function sprintf;
+
+/**
+ * The reverse-DNS work list on DBAL (0.2.1): `<prefix>ai_guard_rdns_candidate` (entry, raw address, first seen;
+ * idempotent insert, oldest rows dropped above the cap) and `<prefix>ai_guard_rdns_negative` (keyed address hash,
+ * entry, expiry). Each write is its own short write unit.
+ */
+final readonly class DbalRdnsCandidateStore implements RdnsCandidateStoreInterface
+{
+    /** Date format of the columns (UTC). */
+    private const DATE = 'Y-m-d H:i:s';
+
+    /**
+     * Creates the store.
+     */
+    public function __construct(private Connection $connection, private TableNames $tables, private WriteRunnerInterface $writes)
+    {
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function capture(string $entryId, string $address, DateTimeImmutable $now, int $maxCandidates): void
+    {
+        $table    = $this->tables->rdnsCandidate();
+        $mysql    = $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
+        $inserted = (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement(
+            sprintf('INSERT INTO %s (entry_id, address, first_seen) VALUES (?, ?, ?) %s', $table, $mysql ? 'ON DUPLICATE KEY UPDATE entry_id = entry_id' : 'ON CONFLICT (entry_id, address) DO NOTHING'),
+            [$entryId, $address, self::date($now)],
+        ));
+        if ($inserted === 0) {
+            return;
+        }
+        $count = $this->connection->fetchOne(sprintf('SELECT COUNT(*) FROM %s', $table));
+        $total = is_numeric($count) ? (int) $count : 0;
+        if ($total <= $maxCandidates) {
+            return;
+        }
+        $oldest = $this->connection->fetchAllAssociative(sprintf('SELECT entry_id, address FROM %s ORDER BY first_seen, entry_id, address LIMIT %d', $table, max(1, $total - $maxCandidates)));
+        $this->writes->write(function () use ($oldest, $table): void { // @igor-ignore - called at once inside one write unit; nothing kept
+            foreach ($oldest as $row) {
+                $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE entry_id = ? AND address = ?', $table), [$row['entry_id'], $row['address']]);
+            }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function oldest(int $limit): array
+    {
+        $rows       = $this->connection->fetchAllAssociative(sprintf('SELECT entry_id, address, first_seen FROM %s ORDER BY first_seen, entry_id, address LIMIT %d', $this->tables->rdnsCandidate(), max(1, $limit)));
+        $candidates = [];
+        foreach ($rows as $row) {
+            $seen = is_string($row['first_seen']) ? DateTimeImmutable::createFromFormat(self::DATE, $row['first_seen'], new DateTimeZone('UTC')) : false;
+            if ($seen !== false && is_string($row['entry_id']) && is_string($row['address'])) {
+                $candidates[] = new RdnsCandidate($row['entry_id'], $row['address'], $seen);
+            }
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function delete(string $entryId, string $address): void
+    {
+        $this->writes->write(fn (): int => (int) $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE entry_id = ? AND address = ?', $this->tables->rdnsCandidate()), [$entryId, $address]));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function isNegative(string $hash, DateTimeImmutable $now): bool
+    {
+        return $this->connection->fetchOne(sprintf('SELECT 1 FROM %s WHERE addr_hash = ? AND expires_at > ?', $this->tables->rdnsNegative()), [$hash, self::date($now)]) !== false;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function markNegative(string $hash, string $entryId, DateTimeImmutable $expiresAt): void
+    {
+        $table   = $this->tables->rdnsNegative();
+        $mysql   = $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
+        $expires = self::date($expiresAt);
+        $this->writes->write(fn (): int => (int) $this->connection->executeStatement(
+            sprintf('INSERT INTO %s (addr_hash, entry_id, expires_at) VALUES (?, ?, ?) %s', $table, $mysql ? 'ON DUPLICATE KEY UPDATE expires_at = ?' : 'ON CONFLICT (addr_hash) DO UPDATE SET expires_at = ?'),
+            [$hash, $entryId, $expires, $expires],
+        ));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function purge(DateTimeImmutable $candidatesBefore, DateTimeImmutable $now): array
+    {
+        return [
+            'candidates' => (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE first_seen < ?', $this->tables->rdnsCandidate()), [self::date($candidatesBefore)])),
+            'negatives'  => (int) $this->writes->write(fn (): int => (int) $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE expires_at <= ?', $this->tables->rdnsNegative()), [self::date($now)])),
+        ];
+    }
+
+    /**
+     * A date column value (UTC).
+     */
+    private static function date(DateTimeImmutable $date): string
+    {
+        return $date->setTimezone(new DateTimeZone('UTC'))->format(self::DATE);
+    }
+}
