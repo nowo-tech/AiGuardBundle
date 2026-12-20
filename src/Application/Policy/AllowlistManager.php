@@ -29,6 +29,7 @@ use Throwable;
 
 use function in_array;
 use function mb_strlen;
+use function preg_match;
 use function preg_replace;
 use function sprintf;
 use function trim;
@@ -81,6 +82,46 @@ final readonly class AllowlistManager
      */
     public function create(AllowEntryKind $kind, string $value, ?string $zone, ?TenantRef $tenant, string $reason, int $days, ActorRef $actor, AllowEntrySource $source = AllowEntrySource::Manual, ?string $appealId = null): AllowEntry
     {
+        $reason = $this->checked($reason, $days, $zone);
+        $entry  = $this->build($kind, $this->normalize($kind, trim($value)), $zone, $tenant, $reason, $days, $actor, $source, $appealId);
+        $this->store->create($entry, $entry->createdAt);
+        $this->stored($entry);
+
+        return $entry;
+    }
+
+    /**
+     * Validates the prefix entry of an approved appeal (0.2 S4) without storing it: `$networkKey` is the stable key
+     * the appeal kept (never an address). The caller stores it in the write unit of the approval, then calls
+     * {@see self::stored()}.
+     *
+     * @throws AllowEntryException invalid field
+     */
+    public function forAppeal(string $networkKey, ?string $zone, ?TenantRef $tenant, string $reason, int $days, ActorRef $actor, string $appealId): AllowEntry
+    {
+        $reason = $this->checked($reason, $days, $zone);
+        if (preg_match('/^[0-9a-f]{64}$/D', $networkKey) !== 1) {
+            throw AllowEntryException::invalid('value');
+        }
+
+        return $this->build(AllowEntryKind::Prefix, $networkKey, $zone, $tenant, $reason, $days, $actor, AllowEntrySource::Appeal, $appealId);
+    }
+
+    /**
+     * After an entry was stored and committed: the audit entry, the snapshot compile and `AiPolicyChanged`.
+     */
+    public function stored(AllowEntry $entry): void
+    {
+        $this->changed(new AuditEntry(AuditEntry::ALLOW_ENTRY_CREATE, $entry->createdBy, $entry->id, $entry->tenant, [], self::codes($entry)), $entry);
+    }
+
+    /**
+     * The reason as stored (one line, 1–255 characters), after checking the expiry and the zone.
+     *
+     * @throws AllowEntryException invalid field
+     */
+    private function checked(string $reason, int $days, ?string $zone): string
+    {
         $reason = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $reason));
         if ($reason === '' || mb_strlen($reason) > self::REASON_MAX) {
             throw AllowEntryException::invalid('reason');
@@ -91,11 +132,21 @@ final readonly class AllowlistManager
         if ($zone !== null && !in_array($zone, $this->zones, true)) {
             throw AllowEntryException::invalid('zone');
         }
-        $now   = $this->clock->now();
-        $entry = new AllowEntry(
+
+        return $reason;
+    }
+
+    /**
+     * A new entry from checked fields.
+     */
+    private function build(AllowEntryKind $kind, string $value, ?string $zone, ?TenantRef $tenant, string $reason, int $days, ActorRef $actor, AllowEntrySource $source, ?string $appealId): AllowEntry
+    {
+        $now = $this->clock->now();
+
+        return new AllowEntry(
             $this->ids->rowId(),
             $kind,
-            $this->normalize($kind, trim($value)),
+            $value,
             $zone,
             $tenant?->value,
             $reason,
@@ -106,10 +157,6 @@ final readonly class AllowlistManager
             // @igor-ignore - DateTimeImmutable::add() returns a new value; nothing is mutated
             $now->add(new DateInterval(sprintf('P%dD', $days))),
         );
-        $this->store->create($entry, $now);
-        $this->changed(new AuditEntry(AuditEntry::ALLOW_ENTRY_CREATE, $actor->id, $entry->id, $entry->tenant, [], self::codes($entry)), $entry);
-
-        return $entry;
     }
 
     /**

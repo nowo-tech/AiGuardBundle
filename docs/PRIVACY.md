@@ -41,6 +41,20 @@ address and no identifier, and expires after `challenge.pass_ttl` (30 minutes by
 for the protection the visitor asked to pass. The verify rate limit keeps a counter per keyed hash of the network in
 the cache pool for one minute.
 
+Appeals (0.2, `appeals.enabled`) are the only place a visitor writes something. A row of `ai_guard_appeal` holds:
+
+| Field | Content |
+| --- | --- |
+| `reference`, `decision_id` and the decision summary | the reference the visitor appealed and, when the decision row exists, its id, zone, tenant, class, operator, reason, rule and action |
+| `ip_prefix_hash`, `key_epoch` | the monthly-keyed hash of the appellant's /24 or /48, as on a decision (the admin page compares it with the decision's) |
+| `allow_key` | HMAC of the appellant's /24 or /48 under `allowlist.prefix_key_secret` (the key of the allow entry an approval may create, and of the status page) |
+| `message` | the appellant's text, plain text, at most `appeals.message_max` characters; never rendered as HTML |
+| `contact_email`, `contact_hash` | only with `appeals.collect_contact` (off by default, Q-AG2-6): the e-mail given, lower case, and its keyed hash (to find it on a data subject request) |
+| review | state, the reviewer's identifier, the answer shown to the appellant, the allow entry created |
+
+The form tells the visitor not to write personal details, and that only a keyed hash of the network is kept. The
+appeal rate limits keep counters per keyed hash of the network and of the reference in the cache pool for an hour.
+
 ## What is never stored
 
 The client address, the full path or query string, cookies, authorization headers, request bodies and the user
@@ -61,6 +75,8 @@ against a hash. Keep `ip_hash_secret` in the environment; rotating it starts new
 | Daily aggregates | 400 days | `retention.aggregates_days` (1..3650) |
 | Sync history | newest 50 per source | `retention.catalog_states_per_source` |
 | Expired and revoked allow entries | 90 days after expiry or revoke | `retention.allow_entries_days` (1..365) |
+| Unanswered appeals | closed as expired after 90 days, message and contact cleared | `retention.appeals_days` (1..365) |
+| Reviewed and expired appeals | 90 days after the review or the expiry | `retention.appeals_days` |
 
 `nowo:ai-guard:purge` deletes in chunks; schedule it daily.
 
@@ -72,5 +88,13 @@ as long as your audit retention does.
 
 ## Data subject requests
 
-Rows are not linkable to a person: no address, no user id, a monthly-keyed prefix hash. If your organisation still
-needs to erase a tenant's data, delete the rows of its `tenant_ref` from both tables.
+Decision rows are not linkable to a person: no address, no user id, a monthly-keyed prefix hash. An appeal may be:
+its message is the visitor's own text and, with `appeals.collect_contact`, it holds an e-mail. Use
+`AiGuardPersonalDataInterface` or `nowo:ai-guard:personal-data` to count, export (JSON) or erase what the bundle holds:
+
+- by contact e-mail (`--contact`): the appeals that gave it (the allow entries they created stay, detached from the
+  appeal);
+- by tenant (`--tenant`): its appeals, allow entries, decisions and daily aggregates. Then compile the allowlist
+  snapshot on every node.
+
+Without a contact e-mail an appeal can only be found by its reference (the visitor's 403 page shows it).

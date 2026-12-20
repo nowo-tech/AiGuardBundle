@@ -62,9 +62,10 @@ use function strlen;
  *     allowlist: array{database: bool, snapshot_path: string, max_days: int, prefix_key_secret: string},
  *     catalog: array{refresh_seconds: int},
  *     decisions: array{store: string, sample_rate: float, event_sample_rate: float},
- *     retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int},
+ *     retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int, appeals_days: int},
  *     audit: array{auditkit: bool, sink: ?string, log_level: string},
  *     challenge: array{pass_ttl: int},
+ *     appeals: array{collect_contact: bool, allow_days: int},
  *     runtime: array<string, RuntimeNode>,
  * }
  */
@@ -80,6 +81,9 @@ final class PolicyDefinitions
         'retention.aggregates_days'    => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 3650],
         'retention.allow_entries_days' => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 365],
         'challenge.pass_ttl'           => [AiGuardSettingValidator::SECONDS, RuntimeSettingType::Int, AiGuardSettings::MIN_PASS_TTL, AiGuardSettings::MAX_PASS_TTL],
+        'appeals.collect_contact'      => [AiGuardSettingValidator::BOOL, RuntimeSettingType::Bool, 0, 1],
+        'appeals.allow_days'           => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 365],
+        'retention.appeals_days'       => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 365],
     ];
 
     /** Allowlist commands. */
@@ -171,6 +175,9 @@ final class PolicyDefinitions
             'retention.aggregates_days'    => $config['retention']['aggregates_days'],
             'retention.allow_entries_days' => $config['retention']['allow_entries_days'],
             'challenge.pass_ttl'           => $config['challenge']['pass_ttl'],
+            'appeals.collect_contact'      => $config['appeals']['collect_contact'],
+            'appeals.allow_days'           => $config['appeals']['allow_days'],
+            'retention.appeals_days'       => $config['retention']['appeals_days'],
         ];
         $definitions = [];
         $database    = false;

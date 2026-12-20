@@ -14,11 +14,13 @@
 - [Decisions through Messenger](#decisions-through-messenger)
 - [Blocked page](#blocked-page)
 - [Challenge page](#challenge-page)
+- [Appeal form](#appeal-form)
 - [Console](#console)
 - [Reading the stored data](#reading-the-stored-data)
 - [Admin pages](#admin-pages)
 - [Allow entries](#allow-entries)
 - [Audit trail](#audit-trail)
+- [Personal data requests](#personal-data-requests)
 
 ## How a request is handled
 
@@ -174,6 +176,8 @@ authorization).
 | `AiCatalogSyncFailed` | per failed source | source URL, error code |
 | `AiChallengeIssued` | the interstitial is shown | decision id, zone, class, reason code, rule reference |
 | `AiChallengePassed` | a solved challenge issued a pass | zone, expiry |
+| `AiAppealSubmitted` | an appeal was received (new or merged) | appeal id, reference, zone, merged |
+| `AiAppealResolved` | an appeal was approved or rejected | appeal id, status, zone, allow entry id |
 | `AiPolicyChanged` | after an allow entry, zone mode or setting change was saved | action, subject, actor, tenant, before / after codes |
 
 Events carry ids and codes only: no address, no User-Agent. `nowo:ai-guard:classify` dispatches none.
@@ -214,6 +218,19 @@ A host provider (`challenge.provider: <service id>`) implements `ChallengeProvid
 widget markup with a hidden input named `ChallengeContext::$field`, `verify()` checks the posted solution and must
 refuse a reused one.
 
+## Appeal form
+
+With `appeals.enabled` both pages show the link `appeal_url` (null otherwise). `@NowoAiGuardBundle/appeal.html.twig`
+(override it like the blocked page) has one template for every state: `form` (the message, the contact field only with
+`appeals.collect_contact`, the hidden link and form tokens and the proof-of-work widget), `thanks` (with the status
+link), `status` (the appeal sent from the visitor's network, its state and the answer), `invalid_link` (410),
+`too_many` (429 with `Retry-After`) and `full` (503). Every answer is `no-store`, `noindex` and `no-referrer`, and the
+same for every reference. A visitor's message and an admin's answer are plain text, printed escaped.
+
+Admins find the appeals under the Appeals tab of the pages: the queue (state, zone, tenant and reference filters),
+the appeal page and the approve / reject dialog. Approving can create an allow entry for the appellant's network in a
+zone, for `appeals.allow_days`.
+
 ## Console
 
 ```bash
@@ -227,6 +244,7 @@ php bin/console nowo:ai-guard:allowlist:compile        # every minute on every n
 php bin/console nowo:ai-guard:allowlist:list [--status=active|expired|revoked|all] [--kind=prefix|operator|cidr]
 php bin/console nowo:ai-guard:allowlist:add KIND VALUE --reason='...' [--days=30] [--zone=ID] [--tenant=REF]
 php bin/console nowo:ai-guard:allowlist:revoke ID
+php bin/console nowo:ai-guard:personal-data count|export|erase --contact=EMAIL | --tenant=REF
 ```
 
 `classify` shows the zone, verdict, evidence and decision a request would get, without recording it.
@@ -285,3 +303,12 @@ before / after codes, never an address:
 - your own `AiGuardAuditSinkInterface` service with `audit.sink`.
 
 A failing sink is logged and never undoes the change.
+
+## Personal data requests
+
+`AiGuardPersonalDataInterface` (registered with `appeals.enabled`) answers a data subject request: `count()`,
+`export()` (the appeals with their message, contact and answer) and `erase()`, for a `PersonalDataSubject::contact()`
+(the e-mail an appellant gave; its keyed hash finds the rows) or a `PersonalDataSubject::tenant()` (its appeals,
+allow entries, decisions and daily aggregates). `nowo:ai-guard:personal-data` runs the same from the console (export
+prints JSON). After a tenant erasure, run `nowo:ai-guard:allowlist:compile` on every node (or wait for the scheduled
+compile) so the erased allow entries leave the snapshots.

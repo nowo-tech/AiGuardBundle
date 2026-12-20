@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Tests\Unit\Challenge;
 
+use Nowo\AiGuardBundle\Application\Appeal\AppealKeys;
 use Nowo\AiGuardBundle\Application\Challenge\ChallengeGate;
 use Nowo\AiGuardBundle\Application\Challenge\PassIssuer;
 use Nowo\AiGuardBundle\Application\Challenge\ReturnPath;
@@ -33,6 +34,7 @@ use Nowo\AiGuardBundle\Domain\Policy\ZoneMatcher;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
 use Nowo\AiGuardBundle\Infrastructure\Challenge\HmacPassTokenCodec;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ChallengeDefinitions;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AppealLinker;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\ChallengeRateLimiter;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\ChallengeResponseFactory;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\FixedChallengeProvider;
@@ -328,6 +330,14 @@ final class ChallengeUnitTest extends TestCase
         self::assertTrue($hard->verify('ok'));
         self::assertSame('hard', $verifier->profile);
         self::assertFalse($provider->verify('no'));
+    }
+
+    #[Test]
+    public function theMinimalInterstitialLinksToTheAppealForm(): void
+    {
+        $linker = new AppealLinker(new AppealKeys('test-prefix-key-secret-of-32-bytes-or-more'), new MockClock('2026-12-17 10:00:00', 'UTC'), '/_ai-guard/appeal');
+        $html   = (string) (new ChallengeResponseFactory(new FixedChallengeProvider(), '/_ai-guard/challenge', null, null, null, $linker))->create(Request::create('/kb/a'), $this->zone(new ZoneChallenge(Action::Log, 403)), 'ABCDEFGHJK')->getContent();
+        self::assertStringContainsString('<a href="/_ai-guard/appeal/ABCDEFGHJK?t=1797501600.', $html);
     }
 
     #[Test]

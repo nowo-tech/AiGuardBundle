@@ -30,8 +30,8 @@ use function is_string;
  * after the response, minimised (keyed hash of the IP prefix, no raw address).
  *
  * 0.1 ships scope 1 (AI crawlers), the policy model, the catalog sync and the decision storage; 0.2 adds the admin
- * pages (`ui.enabled`), runtime policy and the `challenge` action (proof-of-work interstitial, opt-in per zone); appeals follow, then browser agents (0.3), API / MCP clients (0.4) and the
- * text scorer (0.5).
+ * pages (`ui.enabled`), runtime policy, the `challenge` action (proof-of-work interstitial, opt-in per zone) and
+ * appeals (`appeals.enabled`); then browser agents (0.3), API / MCP clients (0.4) and the text scorer (0.5).
  *
  * @author Héctor Franco Aceituno
  * @copyright 2026 Nowo.tech

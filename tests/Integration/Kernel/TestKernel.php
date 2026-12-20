@@ -50,7 +50,8 @@ use function sys_get_temp_dir;
  * OutboundUrlGuard, the bundle, and on request TwigBundle (`twig`), an in-memory Messenger transport (`messenger`),
  * the multi-tenant host ports (`tenants`), a host detector (`detector`), database allow entries (`allowlist`), runtime
  * settings over an in-memory store (`runtime`), an action log recorder (`auditkit`), challenges (`challenge`: the
- * proof-of-work form bundle with a cheap `ai_guard` profile, zone `kb` and zone `other` opted in), the admin pages (`ui`: Twig, UiKit, FormKit,
+ * proof-of-work form bundle with a cheap `ai_guard` profile, zone `kb` and zone `other` opted in), appeals (`appeals`:
+ * the proof-of-work form bundle and database allow entries), the admin pages (`ui`: Twig, UiKit, FormKit,
  * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`).
  * Clock: MockClock at 2026-12-17 10:00 UTC.
  *
@@ -94,10 +95,10 @@ final class TestKernel extends Kernel
         if (!$this->feature('no_outbound_bundle')) {
             yield new NowoOutboundUrlGuardBundle();
         }
-        if ($this->feature('twig') || $this->feature('ui') || $this->feature('challenge')) {
+        if (($this->feature('twig') || $this->forms()) && !$this->feature('no_twig')) {
             yield new TwigBundle();
         }
-        if ($this->feature('challenge') && !$this->feature('no_altcha')) {
+        if ($this->pow()) {
             yield new NowoAltchaTypeBundle();
         }
         if ($this->feature('ui')) {
@@ -155,7 +156,7 @@ final class TestKernel extends Kernel
         $routes->add('other', '/other')->controller([PlainController::class, 'page']);
         $routes->add('profiler', '/_profiler/x')->controller([PlainController::class, 'page']);
         $routes->import('.', AiGuardRouteLoader::TYPE);
-        if ($this->feature('challenge') && !$this->feature('no_altcha')) {
+        if ($this->pow()) {
             $routes->import('@NowoAltchaTypeBundle/Controller/', 'attribute');
         }
     }
@@ -184,7 +185,7 @@ final class TestKernel extends Kernel
                 $container->setParameter('test.' . $feature, true);
             }
         }
-        if ($this->feature('ui') || $this->feature('challenge')) {
+        if ($this->forms() && !$this->feature('no_twig')) {
             // symfony/form is a dev requirement here and twig-bundle a runtime one of a dependency, so TwigBundle's
             // willBeAvailable() skips its form services; a host requires symfony/form itself and gets them.
             $twig = dirname((string) (new ReflectionClass(TwigBundle::class))->getFileName()) . '/Resources/config';
@@ -203,10 +204,10 @@ final class TestKernel extends Kernel
             'php_errors'            => ['log' => true],
             'translator'            => ['fallbacks' => ['en']],
             'router'                => ['utf8' => true],
-            'form'                  => $this->feature('ui') || $this->feature('challenge'),
-            'property_access'       => $this->feature('ui') || $this->feature('challenge'),
-            'validation'            => $this->feature('ui') || $this->feature('challenge'),
-            'assets'                => ($this->feature('ui') || $this->feature('challenge')) && !$this->feature('no_assets'),
+            'form'                  => $this->forms(),
+            'property_access'       => $this->forms(),
+            'validation'            => $this->forms(),
+            'assets'                => $this->forms() && !$this->feature('no_assets'),
             'csrf_protection'       => $this->feature('ui') && !$this->feature('no_csrf'),
             'session'               => $this->feature('ui') ? ['storage_factory_id' => 'session.storage.factory.mock_file'] : false,
             'messenger'             => $this->feature('messenger') ? ['transports' => ['async' => 'in-memory://'], 'routing' => [RecordAiGuardDecision::class => 'async']] : false,
@@ -224,10 +225,10 @@ final class TestKernel extends Kernel
                 ]
                 : ['dbal' => ['url' => $url], 'orm' => $orm]);
         }
-        if ($this->feature('twig') || $this->feature('ui') || $this->feature('challenge')) {
+        if (($this->feature('twig') || $this->forms()) && !$this->feature('no_twig')) {
             $container->extension('twig', ['strict_variables' => true]);
         }
-        if ($this->feature('challenge') && !$this->feature('no_altcha')) {
+        if ($this->pow()) {
             $container->extension('nowo_altcha_type', [
                 'hmac_signature'    => self::ALTCHA_HMAC,
                 'replay_protection' => ['enabled' => !$this->feature('no_replay'), 'cache_pool' => 'cache.app'],
@@ -265,7 +266,10 @@ final class TestKernel extends Kernel
             'decisions' => ['transport' => $this->feature('messenger') ? 'messenger' : 'terminate'],
             'doctrine'  => $this->host === 'ddd' ? ['entity_manager' => 'guard', 'mapping' => 'xml'] : ['mapping' => 'attribute'],
         ];
-        if ($this->feature('allowlist')) {
+        if ($this->feature('appeals')) {
+            $defaults['appeals'] = ['enabled' => true];
+        }
+        if ($this->feature('allowlist') || $this->feature('appeals')) {
             $defaults['allowlist'] = ['database' => true, 'snapshot_path' => $this->allowlist(), 'prefix_key_secret' => 'test-prefix-key-secret-of-32-bytes-or-more'];
         }
         if ($this->feature('runtime')) {
@@ -293,6 +297,22 @@ final class TestKernel extends Kernel
     private function feature(string $name): bool
     {
         return $this->features[$name] ?? false;
+    }
+
+    /**
+     * Whether the proof-of-work form bundle is registered (challenges or appeals).
+     */
+    private function pow(): bool
+    {
+        return ($this->feature('challenge') || $this->feature('appeals')) && !$this->feature('no_altcha');
+    }
+
+    /**
+     * Whether forms (and Twig) are on (pages, challenges or appeals).
+     */
+    private function forms(): bool
+    {
+        return $this->feature('ui') || $this->feature('challenge') || $this->feature('appeals');
     }
 
     private function id(): string

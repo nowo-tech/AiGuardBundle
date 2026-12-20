@@ -1,4 +1,4 @@
-{# Challenge interstitial (0.2). Override in templates/bundles/NowoAiGuardBundle/challenge.html.twig. Variables: form (zone + return), code, reference (null after a failed check), zone, action, return, field, widget (provider HTML with the solution field), error (null, "failed" or "too_many"). Keep the form and the widget. #}
+{# Challenge interstitial (0.2). Override in templates/bundles/NowoAiGuardBundle/challenge.html.twig. Variables: form (zone + return), code, reference (null after a failed check), zone, action, return, field, widget (provider HTML with the solution field), error (null, "failed" or "too_many"), appeal_url (the appeal form, null while appeals are off or after a failed check). Keep the form and the widget. #}
 <!doctype html>
 <html lang="{{ app.request.locale|default('en') }}">
 <head>
@@ -28,6 +28,7 @@
         <button type="submit">{{ 'ai_guard.challenge.submit'|trans({}, 'NowoAiGuardBundle') }}</button>
     {{ form_end(form, {render_rest: false}) }}
     {% if reference %}<p>{{ 'ai_guard.blocked.reference'|trans({}, 'NowoAiGuardBundle') }} <code>{{ reference }}</code> <code>{{ code }}</code></p>{% endif %}
+    {% if appeal_url|default(null) %}<p><a href="{{ appeal_url }}" data-testid="ai-guard-appeal-link">{{ 'ai_guard.appeal.link'|trans({}, 'NowoAiGuardBundle') }}</a></p>{% endif %}
 </main>
 </body>
 </html>

@@ -6,6 +6,7 @@ namespace Nowo\AiGuardBundle\Domain\Decision;
 
 use DateTimeImmutable;
 
+use function hash_equals;
 use function substr;
 
 /**
@@ -48,5 +49,14 @@ final readonly class StoredDecision
     public function prefixHashShort(): string
     {
         return substr($this->ipPrefixHash, 0, 8);
+    }
+
+    /**
+     * Whether a network hash of the same key epoch is this row's (an appeal's, 0.2 S4); null across epochs (the key
+     * rotates monthly, so the hashes cannot be compared).
+     */
+    public function sameNetwork(string $ipPrefixHash, string $keyEpoch): ?bool
+    {
+        return $keyEpoch === $this->keyEpoch ? hash_equals($this->ipPrefixHash, $ipPrefixHash) : null;
     }
 }

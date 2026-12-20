@@ -16,6 +16,7 @@
 - [Host ports](#host-ports)
 - [Admin pages](#admin-pages)
 - [Challenge](#challenge)
+- [Appeals](#appeals)
 
 The tree is strict: an unknown key, an unknown class, purpose or band, an invalid pattern or a zone id outside
 `[a-z0-9_]{1,64}` fails the container build. The actions `throttle` and `flag` are refused with a message naming the
@@ -62,6 +63,7 @@ nowo_ai_guard:
         decisions_days: 30        # runtime setting
         aggregates_days: 400      # runtime setting
         allow_entries_days: 90    # runtime setting: expired / revoked allow entries are purged after this
+        appeals_days: 90          # runtime setting: open appeals expire, resolved ones are deleted after this
         catalog_states_per_source: 50
     privacy:
         ip_hash_secret: '%kernel.secret%'   # env-only secret
@@ -88,7 +90,8 @@ nowo_ai_guard:
         log_level: notice         # level of the default log sink (ai_guard channel)
     runtime:                      # nowo-tech/runtime-setting-contract, one entry per runtime setting
         mode: { source: env, key: ai_guard.mode, on_error: fallback }
-        # zone_modes, sample_rate, event_sample_rate, decisions_days, aggregates_days, allow_entries_days, pass_ttl
+        # zone_modes, sample_rate, event_sample_rate, decisions_days, aggregates_days, allow_entries_days, pass_ttl,
+        # collect_contact, allow_days, appeals_days
     challenge:                    # 0.2: the challenge action; zones opt in with zones.<id>.challenge
         provider: altcha          # altcha (AltchaTypeBundle) | service id: ChallengeProviderInterface
         altcha_profile: ai_guard  # proof-of-work profile (declared by the bundle when the host has none)
@@ -100,6 +103,19 @@ nowo_ai_guard:
         rate_limit:
             per_minute: 30        # verify attempts per minute and client /24 or /48
             cache_pool: cache.app # counters (shared by every node in production)
+    appeals:                      # 0.2: the appeal form of the 403 and challenge pages (needs allowlist.database)
+        enabled: false
+        path: /_ai-guard/appeal   # {path}/{reference} and {path}/{reference}/status (public, exempt)
+        collect_contact: false    # ask for an optional contact e-mail (Q-AG2-6; runtime setting)
+        allow_days: 30            # expiry of the allow entry an approval creates, capped by allowlist.max_days (runtime setting)
+        message_max: 1000         # characters, 100..1000
+        max_open: 1000            # new appeals are refused while this many are open
+        rate_limit:               # per hour, keyed hashes in the pool (no address)
+            per_prefix: 3         # per client /24 or /48
+            per_reference: 3
+            global: 100
+            status_per_prefix: 60 # status page views
+            cache_pool: cache.app
 ```
 
 ## Modes
@@ -248,6 +264,10 @@ screen) through `config_provider`; everything else is configuration only (env-on
 | `retention.decisions_days` | int 1..365 | `30` |
 | `retention.aggregates_days` | int 1..3650 | `400` |
 | `retention.allow_entries_days` | int 1..365 | `90` |
+| `challenge.pass_ttl` | int 60..86400 | `1800` |
+| `appeals.collect_contact` | bool | `false` |
+| `appeals.allow_days` | int 1..365 | `30` |
+| `retention.appeals_days` | int 1..365 | `90` |
 
 Values are clamped. The provider is called on every classified request: it must answer from memory (cache what it
 reads; no query on the hot path). If it throws, the request is allowed and the error logged.
@@ -313,3 +333,20 @@ With `provider: altcha` the build also needs the proof-of-work form bundle (Q-AG
 (`nowo_altcha_type.replay_protection.enabled`, the default) and `symfony/asset`; `symfony/rate-limiter` is needed with
 any provider. Use a shared cache pool and `symfony/lock` for the proof-of-work bundle on several nodes
 (`replay_protection.require_lock: true`), so a solution cannot be used twice on two nodes.
+
+## Appeals
+
+With `appeals.enabled: true` the 403 page and the challenge page link to `{appeals.path}/{reference}?t=<token>`; the
+JSON 403 body carries the same link as `appeal`. The token signs the reference and the time the page was shown, so
+the form opens only within `retention.decisions_days`. The build fails without `allowlist.database: true` (an approval
+creates a database allow entry), TwigBundle, `symfony/form`, `symfony/rate-limiter` or the challenge provider (the
+proof-of-work form bundle with `challenge.provider: altcha`, its replay protection and `symfony/asset`).
+
+A submission is refused (in this order) over the hourly limits, without the form token of the page (signed with the
+reference and the visitor's /24 or /48, one hour) or from another site, without a valid single-use proof of work, with
+an empty or too long message or an invalid contact, and while `max_open` appeals are open. One appeal per reference is
+open at a time: later submissions are merged into it (`submissions` counts them). Every key and counter is an HMAC
+under `allowlist.prefix_key_secret`.
+
+The review pages are under `ui.path_prefix` (`/appeals`); deciding needs `security.manage_roles` (instance admins,
+Q-AG2-9) and a host checker sees `appeals.view`, `appeal.view` and `appeal.decide` with the appeal's tenant.

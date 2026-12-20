@@ -44,10 +44,12 @@ use function array_key_exists;
 use function array_keys;
 use function count;
 use function is_array;
+use function is_bool;
 use function is_numeric;
 use function is_string;
 use function min;
 use function trim;
+use function var_export;
 
 /**
  * The policy pages (0.2 S2): zones and the zone mode switch with its 7-day "would" preview, runtime settings, and with
@@ -157,7 +159,7 @@ final readonly class PolicyController
         foreach (AiGuardSettings::DECLARED as $key => [$type, $default]) {
             $canWrite = $this->settings->writable($key);
             $writable = $writable || $canWrite;
-            $rows[]   = ['key' => $key, 'value' => $values[$key], 'default' => is_string($default) ? $default : (string) $default, 'source' => $this->settings->source($key), 'writable' => $canWrite, 'type' => $type];
+            $rows[]   = ['key' => $key, 'value' => $values[$key], 'default' => is_bool($default) ? var_export($default, true) : (is_string($default) ? $default : (string) $default), 'source' => $this->settings->source($key), 'writable' => $canWrite, 'type' => $type];
         }
 
         return $this->render('settings', [

@@ -23,8 +23,14 @@ final readonly class AuditEntry
     /** A runtime setting was changed. */
     public const SETTING_CHANGE = 'setting.change';
 
+    /** An appeal was approved (0.2 S4). */
+    public const APPEAL_APPROVE = 'appeal.approve';
+
+    /** An appeal was rejected (0.2 S4). */
+    public const APPEAL_REJECT = 'appeal.reject';
+
     /**
-     * @param string $action one of the constants (`appeal.*` and `catalog.sync` arrive with later slices)
+     * @param string $action one of the constants (`catalog.sync` arrives with a later slice)
      * @param string $actor the actor's identifier (`cli:<user>` from the console)
      * @param array<string, scalar|null> $before
      * @param array<string, scalar|null> $after

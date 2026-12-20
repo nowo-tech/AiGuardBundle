@@ -57,6 +57,12 @@ request sees the current list, never a stale one.
 `WorkerModeTest::passesNeverLeakBetweenVisitorsOfOneWorker` serves 1 500 requests on one kernel to two visitors of a
 challenge zone (different networks and browsers): the pass one visitor earns halfway lets only that visitor through,
 the other's copied cookie is challenged, and the codec, gate and issuer keep no per-request state.
+The appeal services (`AppealKeys`, `AppealSubmitter`, `AppealReviewer`, `AppealLinker`, `AppealRateLimiter`, the
+DBAL appeal store and the personal data port) hold only configuration: the link and form tokens are stateless HMACs,
+the counters live in the rate limiter cache and the reference, network and message pass as arguments.
+`AppealOperationsTest::oneBootedKernelTakesAppealsOfTwoNetworksWithNothingKept` serves 600 status requests from two
+networks on one kernel while the appeal is rejected halfway: each sees only its own network's appeal and the current
+status, and memory growth after the warm-up stays below 2 MiB.
 
 ## Static analysis
 

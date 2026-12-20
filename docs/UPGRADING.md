@@ -8,6 +8,7 @@
   - [Database allow entries](#database-allow-entries)
   - [Runtime settings and audit trail](#runtime-settings-and-audit-trail)
   - [Challenge action](#challenge-action)
+  - [Appeals](#appeals)
   - [Breaking changes in 0.2.0](#breaking-changes-in-020)
 - [To 0.1.0](#to-010)
   - [First release](#first-release)
@@ -149,6 +150,65 @@ registered even with `ui.enabled: false`). If a firewall locks every path, allow
 `^/_nowo/altcha/challenge` anonymously. The pass cookie is `Secure`: serve the site over HTTPS (browsers accept it on
 `localhost`).
 
+### Appeals
+
+Off by default. Appeals need the database allow entries (`allowlist.database: true`, see above), TwigBundle,
+`symfony/form`, `symfony/rate-limiter` and the challenge provider (the proof-of-work form bundle, set up as in
+[Challenge action](#challenge-action), or your `challenge.provider`); no zone has to opt in to challenges.
+
+```yaml
+nowo_ai_guard:
+    appeals:
+        enabled: true
+        # collect_contact: false     # Q-AG2-6: the reference is enough
+        # rate_limit: { per_prefix: 3, per_reference: 3, global: 100, cache_pool: cache.app }
+```
+
+The table `nowo_ai_guard_appeal`; on MySQL the migration amounts to (binary collations on the exact-match columns):
+
+```sql
+CREATE TABLE nowo_ai_guard_appeal (
+    id VARCHAR(36) NOT NULL,
+    reference CHAR(10) NOT NULL,
+    decision_id VARCHAR(36) DEFAULT NULL,
+    status VARCHAR(16) NOT NULL,
+    zone VARCHAR(64) DEFAULT NULL,
+    tenant_ref VARCHAR(128) DEFAULT NULL,
+    verdict_class VARCHAR(32) DEFAULT NULL,
+    operator_id VARCHAR(64) DEFAULT NULL,
+    reason_code VARCHAR(32) DEFAULT NULL,
+    rule_ref VARCHAR(64) DEFAULT NULL,
+    action VARCHAR(16) DEFAULT NULL,
+    ip_prefix_hash VARCHAR(32) NOT NULL,
+    key_epoch VARCHAR(6) NOT NULL,
+    allow_key CHAR(64) NOT NULL,
+    message LONGTEXT NOT NULL,
+    contact_email VARCHAR(254) DEFAULT NULL,
+    contact_hash CHAR(64) DEFAULT NULL,
+    submissions INT NOT NULL,
+    created_at DATETIME NOT NULL,
+    resolved_at DATETIME DEFAULT NULL,
+    resolved_by VARCHAR(128) DEFAULT NULL,
+    resolution_note VARCHAR(500) DEFAULT NULL,
+    allow_entry_id VARCHAR(36) DEFAULT NULL,
+    version INT NOT NULL,
+    open_key CHAR(10) DEFAULT NULL,
+    UNIQUE INDEX nowo_ai_guard_appeal_open_uniq (open_key),
+    INDEX nowo_ai_guard_appeal_status_idx (status, created_at),
+    INDEX nowo_ai_guard_appeal_created_idx (created_at, id),
+    INDEX nowo_ai_guard_appeal_reference_idx (reference, allow_key),
+    INDEX nowo_ai_guard_appeal_contact_idx (contact_hash),
+    INDEX nowo_ai_guard_appeal_tenant_idx (tenant_ref),
+    INDEX nowo_ai_guard_appeal_resolved_idx (resolved_at),
+    PRIMARY KEY (id)
+);
+```
+
+The form lives under `appeals.path` (default `/_ai-guard/appeal`) and comes from the bundle's route loader (also with
+`ui.enabled: false`). If a firewall locks every path, allow `^/_ai-guard/appeal/` and `^/_nowo/altcha/challenge`
+anonymously. In production the rate limits need a cache pool shared by every node. The links, form tokens, contact
+hashes and counters are keyed with `allowlist.prefix_key_secret`: changing it invalidates links already shown.
+
 ### Breaking changes in 0.2.0
 
 None for configuration and the request path. The new ports (`DecisionReaderInterface`,
@@ -160,7 +220,12 @@ To note:
 - `AiGuardAction` gains `zones.view`, `allowlist.view`, `settings.view` (access) and `allow_entry.create`,
   `allow_entry.revoke`, `zone_mode.change`, `setting.change` (manage): a host access checker with an exhaustive
   `match` must handle them.
-- `nowo:ai-guard:purge` also reports the deleted allow entries; `Purger::purge()` returns an `allow_entries` count.
+- `nowo:ai-guard:purge` also reports the deleted allow entries and appeals; `Purger::purge()` returns
+  `allow_entries`, `appeals` and `appeals_expired` counts.
+- `AiGuardAction` also gains `appeals.view`, `appeal.view` (access) and `appeal.decide` (manage).
+- `AiGuardSettings` gains the trailing constructor arguments `appealsCollectContact`, `appealsAllowDays` and
+  `appealsRetentionDays`; `BlockedResponseFactory` and `ChallengeResponseFactory` an optional trailing
+  `AppealLinker`.
 - `Action::SUPPORTED` now contains `challenge`; the 0.1 list is `Action::BASIC` (still the default of
   `tenant_overridable`). A `challenge` in a zone that did not opt in now fails with "needs challenge.enabled: true"
   instead of "available from AiGuardBundle 0.2".

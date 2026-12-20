@@ -20,6 +20,7 @@ use InvalidArgumentException;
 use Nowo\AiGuardBundle\Domain\Policy\PolicySet;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardAllowEntry;
+use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardAppeal;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardCatalogState;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardDailyStat;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardDecision;
@@ -72,7 +73,7 @@ final class PersistenceEdgesTest extends TestCase
     #[Test]
     public function readOnlyEntitiesCarryTheirValues(): void
     {
-        foreach ([AiGuardDecision::class, AiGuardDailyStat::class, AiGuardCatalogState::class, AiGuardAllowEntry::class] as $class) {
+        foreach ([AiGuardDecision::class, AiGuardDailyStat::class, AiGuardCatalogState::class, AiGuardAllowEntry::class, AiGuardAppeal::class] as $class) {
             $reflection = new ReflectionClass($class);
             $arguments  = [];
             foreach ($reflection->getConstructor()?->getParameters() ?? [] as $parameter) {

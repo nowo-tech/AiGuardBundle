@@ -10,12 +10,17 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Tools\SchemaTool;
+use Nowo\AiGuardBundle\Application\Appeal\AppealKeys;
 use Nowo\AiGuardBundle\Domain\Allow\AllowEntry;
 use Nowo\AiGuardBundle\Domain\Allow\AllowEntryException;
 use Nowo\AiGuardBundle\Domain\Allow\AllowEntryFilter;
 use Nowo\AiGuardBundle\Domain\Allow\AllowEntryKind;
 use Nowo\AiGuardBundle\Domain\Allow\AllowEntrySource;
 use Nowo\AiGuardBundle\Domain\Allow\AllowEntryStatus;
+use Nowo\AiGuardBundle\Domain\Appeal\Appeal;
+use Nowo\AiGuardBundle\Domain\Appeal\AppealException;
+use Nowo\AiGuardBundle\Domain\Appeal\AppealFilter;
+use Nowo\AiGuardBundle\Domain\Appeal\AppealStatus;
 use Nowo\AiGuardBundle\Domain\Catalog\CatalogState;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionCursor;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionFilter;
@@ -24,12 +29,15 @@ use Nowo\AiGuardBundle\Domain\Decision\StoredDecision;
 use Nowo\AiGuardBundle\Domain\Model\DecisionId;
 use Nowo\AiGuardBundle\Domain\Model\DecisionReference;
 use Nowo\AiGuardBundle\Domain\Model\TenantRef;
+use Nowo\AiGuardBundle\Domain\PersonalData\PersonalDataSubject;
 use Nowo\AiGuardBundle\Infrastructure\Allowlist\AllowSnapshotFile;
 use Nowo\AiGuardBundle\Infrastructure\Allowlist\AllowSnapshotWriter;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalAllowEntriesStore;
+use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalAppealStore;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalCatalogStateStore;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionReader;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalDecisionStore;
+use Nowo\AiGuardBundle\Infrastructure\Dbal\DbalPersonalData;
 use Nowo\AiGuardBundle\Infrastructure\Dbal\TableNames;
 use Nowo\AiGuardBundle\Tests\Support\SequenceIds;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
@@ -44,6 +52,7 @@ use function array_values;
 use function dirname;
 use function getmypid;
 use function glob;
+use function ksort;
 use function sort;
 use function sprintf;
 use function str_repeat;
@@ -306,6 +315,126 @@ final class DbalStoresTest extends TestCase
     }
 
     #[Test]
+    public function appealsMergePerReferenceResolveOnceAndArePurged(): void
+    {
+        $store  = new DbalAppealStore($this->connection, new TableNames(), TestDatabase::writer($this->connection));
+        $at     = static fn (string $time): DateTimeImmutable => new DateTimeImmutable($time, new DateTimeZone('UTC'));
+        $appeal = static fn (string $id, string $reference, string $created, ?string $contact = null): Appeal => new Appeal($id, $reference, AppealStatus::Open, str_repeat('a', 32), '202612', str_repeat('c', 64), 'Message ' . $id, $at($created), contactEmail: $contact, contactHash: $contact === null ? null : str_repeat('e', 64));
+        $first  = $store->submit($appeal('00000000-0000-7000-8000-000000000001', 'AAAAAAAAAA', '2026-12-17 09:00:00', 'ada@example.org'));
+        self::assertSame(1, $first->submissions);
+        $merged = $store->submit($appeal('00000000-0000-7000-8000-000000000002', 'AAAAAAAAAA', '2026-12-17 09:05:00'));
+        self::assertSame($first->id, $merged->id);
+        self::assertSame(2, $merged->submissions);
+        self::assertSame('Message 00000000-0000-7000-8000-000000000001', $merged->message, 'the first message is kept');
+        $store->submit($appeal('00000000-0000-7000-8000-000000000003', 'BBBBBBBBBB', '2026-12-17 09:10:00'));
+        $store->submit($appeal('00000000-0000-7000-8000-000000000004', 'CCCCCCCCCC', '2026-12-17 09:20:00'));
+        self::assertSame(3, $store->countOpen());
+
+        $this->decisions->record($this->record('00000000-0000-7000-8000-0000000000d1', true));
+        $decision = (new DbalDecisionReader($this->connection, new TableNames()))->find('00000000-0000-7000-8000-0000000000d1');
+        self::assertInstanceOf(StoredDecision::class, $decision);
+        $store->attachDecision($first->id, $decision);
+        $attached = $store->find($first->id);
+        self::assertSame('00000000-0000-7000-8000-0000000000d1', $attached?->decisionId);
+        self::assertSame('kb', $attached->zone);
+        self::assertSame('rule:0', $attached->ruleRef);
+        self::assertTrue($attached->hasDecision());
+        self::assertTrue($decision->sameNetwork($attached->ipPrefixHash, $attached->keyEpoch));
+        self::assertNull($decision->sameNetwork($attached->ipPrefixHash, '202601'));
+
+        $page = $store->page(new AppealFilter(), null, 2);
+        self::assertSame(['00000000-0000-7000-8000-000000000004', '00000000-0000-7000-8000-000000000003'], array_map(static fn (Appeal $a): string => $a->id, $page->rows));
+        self::assertInstanceOf(DecisionCursor::class, $page->next);
+        self::assertCount(1, $store->page(new AppealFilter(), $page->next, 2)->rows);
+        self::assertCount(1, $store->page(new AppealFilter(AppealStatus::Open, 'kb', null, DecisionReference::normalize('AAAAAAAAAA')), null, 10)->rows);
+        self::assertCount(0, $store->page(new AppealFilter(tenant: new TenantRef('org-1')), null, 10)->rows);
+        self::assertSame($first->id, $store->latestFor('AAAAAAAAAA', str_repeat('c', 64))?->id);
+        self::assertNull($store->latestFor('AAAAAAAAAA', str_repeat('d', 64)));
+
+        $now      = $at('2026-12-17 10:00:00');
+        $resolved = $store->resolve($first->id, 1, AppealStatus::Approved, 'admin', 'Ok', '00000000-0000-7000-8000-0000000000e1', $now);
+        self::assertSame(AppealStatus::Approved, $resolved->status);
+        self::assertSame(2, $resolved->version);
+        self::assertSame('00000000-0000-7000-8000-0000000000e1', $resolved->allowEntryId);
+        self::assertSame('2026-12-17 10:00:00', $resolved->resolvedAt?->format('Y-m-d H:i:s'));
+        foreach ([[$first->id, 2, 'not_open'], ['00000000-0000-7000-8000-000000000003', 7, 'stale'], ['00000000-0000-7000-8000-000000000099', 1, 'not_found']] as [$id, $version, $reason]) {
+            try {
+                $store->resolve($id, $version, AppealStatus::Rejected, 'admin', 'No', null, $now);
+                self::fail($reason . ' expected');
+            } catch (AppealException $exception) {
+                self::assertSame($reason, $exception->reason);
+            }
+        }
+        $store->resolve('00000000-0000-7000-8000-000000000003', 1, AppealStatus::Rejected, 'admin', 'No', null, $now);
+        // the reference may be appealed again once its appeal is resolved
+        self::assertNotSame($first->id, $store->submit($appeal('00000000-0000-7000-8000-000000000005', 'AAAAAAAAAA', '2026-12-17 10:00:00'))->id);
+        $acceptance = $store->acceptance($at('2026-12-10 00:00:00'));
+        self::assertCount(2, $acceptance);
+        $byRule = [];
+        foreach ($acceptance as $rule) {
+            $byRule[$rule->ruleRef ?? ''] = [$rule->resolved, $rule->approved];
+        }
+        ksort($byRule);
+        self::assertSame(['' => [1, 0], 'rule:0' => [1, 1]], $byRule);
+        self::assertSame([], $store->acceptance($at('2026-12-18 00:00:00')));
+
+        $this->connection->insert('nowo_ai_guard_appeal', ['id' => '00000000-0000-7000-8000-000000000009', 'reference' => 'ZZZZZZZZZZ', 'status' => 'nope', 'ip_prefix_hash' => 'h', 'key_epoch' => '202612', 'allow_key' => str_repeat('f', 64), 'message' => 'm', 'submissions' => 1, 'created_at' => '2026-12-17 10:00:00', 'version' => 1]);
+        self::assertNull($store->find('00000000-0000-7000-8000-000000000009'), 'unreadable rows are skipped');
+        self::assertCount(4, $store->page(new AppealFilter(), null, 10)->rows);
+
+        // 90 days later: CCCCCCCCCC (open, 09:20) expires, the appeals resolved at 10:00 stay until a later run
+        $purged = $store->purge($at('2026-12-17 09:59:00'), $at('2027-03-17 10:00:00'));
+        self::assertSame(['expired' => 1, 'deleted' => 0], $purged);
+        $expired = $store->find('00000000-0000-7000-8000-000000000004');
+        self::assertSame(AppealStatus::Expired, $expired?->status);
+        self::assertSame('', $expired->message);
+        self::assertSame(['expired' => 1, 'deleted' => 3], $store->purge($at('2027-03-18 00:00:00'), $at('2027-03-18 00:00:00')));
+        self::assertSame(0, $store->countOpen());
+    }
+
+    #[Test]
+    public function concurrentSubmissionsKeepOneOpenAppealPerReference(): void
+    {
+        $env       = ['NOWO_TEST_DATABASE_URL' => TestDatabase::isServer() ? TestDatabase::url() : ''];
+        $script    = dirname(__DIR__, 2) . '/Fixtures/bin/appeal.php';
+        $processes = [];
+        for ($worker = 1; $worker <= 4; ++$worker) {
+            $process = new Process([PHP_BINARY, $script, (string) $worker], null, $env, null, 120);
+            $process->start();
+            $processes[] = $process;
+        }
+        $ids = [];
+        foreach ($processes as $process) {
+            self::assertSame(0, $process->wait(), $process->getErrorOutput());
+            $ids[] = trim($process->getOutput());
+        }
+        self::assertCount(1, array_unique($ids), 'every worker merged into the same appeal');
+        self::assertSame(1, TestDatabase::number($this->connection->fetchOne('SELECT COUNT(*) FROM nowo_ai_guard_appeal')));
+        self::assertSame(4, TestDatabase::number($this->connection->fetchOne('SELECT submissions FROM nowo_ai_guard_appeal')));
+    }
+
+    #[Test]
+    public function personalDataIsErasedInChunksByContactAndTenant(): void
+    {
+        $writer = TestDatabase::writer($this->connection);
+        $keys   = new AppealKeys('test-prefix-key-secret-of-32-bytes-or-more');
+        $store  = new DbalAppealStore($this->connection, new TableNames(), $writer);
+        $data   = new DbalPersonalData($this->connection, new TableNames(), $writer, $keys);
+        for ($i = 1; $i <= 3; ++$i) {
+            $store->submit(new Appeal(sprintf('00000000-0000-7000-8000-%012d', $i), sprintf('%010d', $i), AppealStatus::Open, str_repeat('a', 32), '202612', str_repeat('c', 64), 'm', new DateTimeImmutable('2026-12-17 10:00:00'), contactEmail: 'ada@example.org', contactHash: $keys->contactHash('ada@example.org')));
+        }
+        $this->decisions->record(new DecisionRecord('00000000-0000-7000-8000-0000000000d2', new DateTimeImmutable('2026-12-17T10:00:00.000000+00:00'), 'kb', 'org-9', 'verified_bot', 'acme.bot', 'acme', 'training', 'high', 'block', 'block', 'zone_rule', 'rule:0', [], str_repeat('a', 32), '202612', str_repeat('b', 64), null, 'kb_show', null, 'v', true));
+        $contact = PersonalDataSubject::contact('ada@example.org');
+        self::assertSame(3, $data->count($contact)->total());
+        self::assertCount(3, $data->export($contact)->records);
+        self::assertSame(['appeals' => 3, 'allow_entries_detached' => 0], $data->erase($contact)->counts);
+        $tenant = PersonalDataSubject::tenant(new TenantRef('org-9'));
+        self::assertSame(['appeals' => 0, 'allow_entries' => 0, 'decisions' => 1, 'aggregates' => 1], $data->count($tenant)->counts);
+        self::assertSame(['appeals' => 0, 'allow_entries' => 0, 'decisions' => 1, 'aggregates' => 1], $data->erase($tenant)->counts);
+        self::assertSame(0, $data->count($tenant)->total());
+    }
+
+    #[Test]
     public function xmlAndAttributeMappingsDescribeTheSameTables(): void
     {
         $xml       = TestDatabase::entityManager($this->connection, 'xml', 'acme_');
@@ -318,6 +447,8 @@ final class DbalStoresTest extends TestCase
         self::assertTrue($fromXml->hasTable('acme_ai_guard_catalog_state'));
         self::assertTrue($fromXml->hasTable('acme_ai_guard_allow_entry'));
         self::assertTrue($fromXml->getTable('acme_ai_guard_allow_entry')->hasIndex('acme_ai_guard_allow_entry_active_uniq'));
+        self::assertTrue($fromXml->hasTable('acme_ai_guard_appeal'));
+        self::assertTrue($fromXml->getTable('acme_ai_guard_appeal')->hasIndex('acme_ai_guard_appeal_open_uniq'));
         $comparator = $this->connection->createSchemaManager()->createComparator();
         self::assertTrue($comparator->compareSchemas($fromXml, $fromAttr)->isEmpty());
         self::assertTrue($fromXml->getTable('acme_ai_guard_decision')->hasIndex('acme_ai_guard_decision_zone_idx'));

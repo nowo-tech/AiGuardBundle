@@ -134,7 +134,7 @@ use const PHP_URL_HOST;
  * @phpstan-type CatalogConfig array{file: ?string, snapshot_path: string, max_age_days: int, refresh_seconds: int, outbound: array{enabled: bool, hosts: list<string>, timeout: float, max_bytes: int, max_change_ratio: float}}
  * @phpstan-type UiConfig array{enabled: bool, path_prefix: string, layout: ?string, per_page: int}
  * @phpstan-type SecurityConfig array{access_roles: list<string>, manage_roles: list<string>, access_checker: ?string, allow_unauthenticated: bool}
- * @phpstan-type Config array{enabled: bool, mode: string, exempt_paths: list<string>, zones: array<string, ZoneConfig>, allowlist: AllowlistConfig, evidence_weights: array<string, float>, config_provider: ?string, tenant_resolver: ?string, tenant_policy_provider: ?string, catalog: CatalogConfig, decisions: array{store: string, transport: string, sample_rate: float, event_sample_rate: float}, retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int, catalog_states_per_source: int}, privacy: array{ip_hash_secret: string, store_ua_excerpt: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, write_unit: array{max_attempts: int}, ui: UiConfig, security: SecurityConfig, audit: array{auditkit: bool, sink: ?string, log_level: string}, challenge: array{pass_ttl: int, path: string, provider: string}, runtime: array<string, array{source: string, key: string, on_error: string, provider?: string|null}>}
+ * @phpstan-type Config array{enabled: bool, mode: string, exempt_paths: list<string>, zones: array<string, ZoneConfig>, allowlist: AllowlistConfig, evidence_weights: array<string, float>, config_provider: ?string, tenant_resolver: ?string, tenant_policy_provider: ?string, catalog: CatalogConfig, decisions: array{store: string, transport: string, sample_rate: float, event_sample_rate: float}, retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int, catalog_states_per_source: int, appeals_days: int}, privacy: array{ip_hash_secret: string, store_ua_excerpt: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, write_unit: array{max_attempts: int}, ui: UiConfig, security: SecurityConfig, audit: array{auditkit: bool, sink: ?string, log_level: string}, challenge: array{pass_ttl: int, path: string, provider: string}, appeals: array{enabled: bool, collect_contact: bool, allow_days: int}, runtime: array<string, array{source: string, key: string, on_error: string, provider?: string|null}>}
  */
 final class ServiceDefinitions
 {
@@ -160,7 +160,7 @@ final class ServiceDefinitions
         $clock  = new Reference('clock');
         $events = new Reference('event_dispatcher');
         $logger = new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE);
-        $policy = [$config['zones'], [...$config['exempt_paths'], ...ChallengeDefinitions::exemptPaths($config)], $config['allowlist'], [], $config['evidence_weights']];
+        $policy = [$config['zones'], [...$config['exempt_paths'], ...ChallengeDefinitions::exemptPaths($config), ...AppealDefinitions::exemptPaths($config)], $config['allowlist'], [], $config['evidence_weights']];
         try {
             PolicyFactory::create(...$policy);
         } catch (AiGuardException $exception) {
@@ -181,6 +181,9 @@ final class ServiceDefinitions
             $config['retention']['aggregates_days'],
             $config['retention']['allow_entries_days'],
             $config['challenge']['pass_ttl'],
+            $config['appeals']['collect_contact'],
+            $config['appeals']['allow_days'],
+            $config['retention']['appeals_days'],
         ]));
         $container->setDefinition(StaticConfigProvider::class, new Definition(StaticConfigProvider::class, [new Reference(AiGuardSettings::class)]));
         $container->setAlias(AiGuardConfigProviderInterface::class, $config['config_provider'] ?? StaticConfigProvider::class);
@@ -243,6 +246,7 @@ final class ServiceDefinitions
         }
         ChallengeDefinitions::register($container, $config, $clock, $events, $logger);
         self::ui($container, $config['ui'], $config['security'], array_keys($config['zones']), $clock, $allowEntries);
+        AppealDefinitions::register($container, $config, $clock, $events, $logger);
         foreach (self::COMMANDS as $command) {
             $definition = (new Definition($command))->setAutowired(true)->addTag('console.command', ['command' => self::commandName($command)]);
             if ($command === CatalogImportCommand::class) {
@@ -255,9 +259,9 @@ final class ServiceDefinitions
     /**
      * The settings from the configuration (container factory).
      */
-    public static function settings(string $mode, float $sampleRate, float $eventSampleRate, int $decisionsDays, int $aggregatesDays, int $allowEntriesDays = 90, int $passTtl = 1800): AiGuardSettings
+    public static function settings(string $mode, float $sampleRate, float $eventSampleRate, int $decisionsDays, int $aggregatesDays, int $allowEntriesDays = 90, int $passTtl = 1800, bool $collectContact = false, int $appealAllowDays = 30, int $appealsDays = 90): AiGuardSettings
     {
-        return new AiGuardSettings(Mode::from($mode), [], $sampleRate, $eventSampleRate, $decisionsDays, $aggregatesDays, $allowEntriesDays, $passTtl);
+        return new AiGuardSettings(Mode::from($mode), [], $sampleRate, $eventSampleRate, $decisionsDays, $aggregatesDays, $allowEntriesDays, $passTtl, $collectContact, $appealAllowDays, $appealsDays);
     }
 
     /**

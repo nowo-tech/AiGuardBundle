@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>ai_guard_appeal (0.2 S4; the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardAppeal" table="ai_guard_appeal" read-only="true">
+        <indexes>
+            <index name="ai_guard_appeal_status_idx" columns="status,created_at"/>
+            <index name="ai_guard_appeal_created_idx" columns="created_at,id"/>
+            <index name="ai_guard_appeal_reference_idx" columns="reference,allow_key"/>
+            <index name="ai_guard_appeal_contact_idx" columns="contact_hash"/>
+            <index name="ai_guard_appeal_tenant_idx" columns="tenant_ref"/>
+            <index name="ai_guard_appeal_resolved_idx" columns="resolved_at"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="ai_guard_appeal_open_uniq" columns="open_key"/>
+        </unique-constraints>
+        <id name="id" type="string" column="id" length="36"/>
+        <field name="reference" type="string" column="reference" length="10">
+            <options>
+                <option name="fixed">true</option>
+            </options>
+        </field>
+        <field name="decisionId" type="string" column="decision_id" length="36" nullable="true"/>
+        <field name="status" type="string" column="status" length="16"/>
+        <field name="zone" type="string" column="zone" length="64" nullable="true"/>
+        <field name="tenantRef" type="string" column="tenant_ref" length="128" nullable="true"/>
+        <field name="verdictClass" type="string" column="verdict_class" length="32" nullable="true"/>
+        <field name="operatorId" type="string" column="operator_id" length="64" nullable="true"/>
+        <field name="reasonCode" type="string" column="reason_code" length="32" nullable="true"/>
+        <field name="ruleRef" type="string" column="rule_ref" length="64" nullable="true"/>
+        <field name="action" type="string" column="action" length="16" nullable="true"/>
+        <field name="ipPrefixHash" type="string" column="ip_prefix_hash" length="32"/>
+        <field name="keyEpoch" type="string" column="key_epoch" length="6"/>
+        <field name="allowKey" type="string" column="allow_key" length="64">
+            <options>
+                <option name="fixed">true</option>
+            </options>
+        </field>
+        <field name="message" type="text" column="message"/>
+        <field name="contactEmail" type="string" column="contact_email" length="254" nullable="true"/>
+        <field name="contactHash" type="string" column="contact_hash" length="64" nullable="true">
+            <options>
+                <option name="fixed">true</option>
+            </options>
+        </field>
+        <field name="submissions" type="integer" column="submissions"/>
+        <field name="createdAt" type="datetime_immutable" column="created_at"/>
+        <field name="resolvedAt" type="datetime_immutable" column="resolved_at" nullable="true"/>
+        <field name="resolvedBy" type="string" column="resolved_by" length="128" nullable="true"/>
+        <field name="resolutionNote" type="string" column="resolution_note" length="500" nullable="true"/>
+        <field name="allowEntryId" type="string" column="allow_entry_id" length="36" nullable="true"/>
+        <field name="version" type="integer" column="version"/>
+        <field name="openKey" type="string" column="open_key" length="10" nullable="true">
+            <options>
+                <option name="fixed">true</option>
+            </options>
+        </field>
+    </entity>
+</doctrine-mapping>

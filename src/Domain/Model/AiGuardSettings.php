@@ -30,6 +30,9 @@ final readonly class AiGuardSettings
         'retention.aggregates_days'    => ['int 1..3650', 400, false, false],
         'retention.allow_entries_days' => ['int 1..365', 90, false, false],
         'challenge.pass_ttl'           => ['int 60..86400', 1800, false, false],
+        'appeals.collect_contact'      => ['bool', false, false, false],
+        'appeals.allow_days'           => ['int 1..365', 30, false, false],
+        'retention.appeals_days'       => ['int 1..365', 90, false, false],
     ];
 
     /** Shortest challenge pass, in seconds. */
@@ -50,11 +53,19 @@ final readonly class AiGuardSettings
 
     public int $challengePassTtl;
 
+    public int $appealsAllowDays;
+
+    public int $appealsRetentionDays;
+
     /**
      * @param Mode $mode global ceiling: no zone does more than this
      * @param array<string, Mode> $zoneModes per-zone mode overriding the configured one (still under the ceiling)
      * @param float $sampleRate share of `allow` decisions stored as rows (0…1)
      * @param int $challengePassTtl lifetime of a challenge pass in seconds (60…86400, 0.2 S3)
+     * @param bool $appealsCollectContact whether the appeal form asks for an optional contact e-mail (0.2 S4)
+     * @param int $appealsAllowDays expiry in days of an allow entry created by an approval (1…365; the allowlist's
+     *                              `max_days` caps it too)
+     * @param int $appealsRetentionDays days appeals are kept (1…365)
      */
     public function __construct(
         public Mode $mode = Mode::Observe,
@@ -65,6 +76,9 @@ final readonly class AiGuardSettings
         int $aggregatesRetentionDays = 400,
         int $allowEntriesRetentionDays = 90,
         int $challengePassTtl = 1800,
+        public bool $appealsCollectContact = false,
+        int $appealsAllowDays = 30,
+        int $appealsRetentionDays = 90,
     ) {
         $this->sampleRate                = self::rate($sampleRate);
         $this->eventSampleRate           = self::rate($eventSampleRate);
@@ -72,6 +86,8 @@ final readonly class AiGuardSettings
         $this->aggregatesRetentionDays   = max(1, min(3650, $aggregatesRetentionDays));
         $this->allowEntriesRetentionDays = max(1, min(365, $allowEntriesRetentionDays));
         $this->challengePassTtl          = max(self::MIN_PASS_TTL, min(self::MAX_PASS_TTL, $challengePassTtl));
+        $this->appealsAllowDays          = max(1, min(365, $appealsAllowDays));
+        $this->appealsRetentionDays      = max(1, min(365, $appealsRetentionDays));
     }
 
     /**
@@ -96,6 +112,9 @@ final readonly class AiGuardSettings
             'retention.aggregates_days'    => (string) $this->aggregatesRetentionDays,
             'retention.allow_entries_days' => (string) $this->allowEntriesRetentionDays,
             'challenge.pass_ttl'           => (string) $this->challengePassTtl,
+            'appeals.collect_contact'      => $this->appealsCollectContact ? 'true' : 'false',
+            'appeals.allow_days'           => (string) $this->appealsAllowDays,
+            'retention.appeals_days'       => (string) $this->appealsRetentionDays,
         ];
     }
 

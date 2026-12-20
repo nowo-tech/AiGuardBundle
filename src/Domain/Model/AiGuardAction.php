@@ -7,7 +7,7 @@ namespace Nowo\AiGuardBundle\Domain\Model;
 /**
  * What an admin may do in the AI Guard pages (house access pattern, contract section 5.3). Every action needs
  * `security.access_roles` (view) or `security.manage_roles` (change); 0.2 S1 ships the read-only pages, S2 the policy
- * changes (allow entries, zone modes, runtime settings).
+ * changes (allow entries, zone modes, runtime settings), S4 the appeal queue and its review.
  */
 enum AiGuardAction: string
 {
@@ -44,6 +44,15 @@ enum AiGuardAction: string
     /** Change a runtime setting. */
     case ChangeSetting = 'setting.change';
 
+    /** The appeal queue (0.2 S4). */
+    case ViewAppeals = 'appeals.view';
+
+    /** One appeal (per-record check with the appeal's tenant). */
+    case ViewAppeal = 'appeal.view';
+
+    /** Approve or reject an appeal (per-record check with the appeal's tenant). */
+    case DecideAppeal = 'appeal.decide';
+
     /** Access level of view actions (`security.access_roles`). */
     public const ACCESS = 'access';
 
@@ -58,8 +67,8 @@ enum AiGuardAction: string
     public function level(): string
     {
         return match ($this) {
-            self::ViewOverview, self::ViewDecisions, self::ViewDecision, self::ViewCatalog, self::ViewZones, self::ViewAllowlist, self::ViewSettings => self::ACCESS,
-            self::CreateAllowEntry, self::RevokeAllowEntry, self::ChangeZoneMode, self::ChangeSetting                                                => self::MANAGE,
+            self::ViewOverview, self::ViewDecisions, self::ViewDecision, self::ViewCatalog, self::ViewZones, self::ViewAllowlist, self::ViewSettings, self::ViewAppeals, self::ViewAppeal => self::ACCESS,
+            self::CreateAllowEntry, self::RevokeAllowEntry, self::ChangeZoneMode, self::ChangeSetting, self::DecideAppeal                                                                 => self::MANAGE,
         };
     }
 }

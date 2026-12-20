@@ -28,7 +28,7 @@ use const ENT_SUBSTITUTE;
  * zone and the return path (the current same-origin path) to the verify endpoint. Status `zones.<id>.challenge.status`
  * (403 by default, Q-AG2-12), `Cache-Control: no-store, private`, `Vary: Cookie`, `X-Robots-Tag: noindex`. Twig
  * template `@NowoAiGuardBundle/challenge.html.twig` (overridable, the form is {@see ChallengeType}), or a minimal
- * built-in page without Twig or symfony/form.
+ * built-in page without Twig or symfony/form. With `appeals.enabled` the page links to the appeal form (0.2 S4).
  */
 final readonly class ChallengeResponseFactory
 {
@@ -56,6 +56,7 @@ final readonly class ChallengeResponseFactory
         private ?Environment $twig = null,
         private ?TranslatorInterface $translator = null,
         private ?FormFactoryInterface $forms = null,
+        private ?AppealLinker $appeals = null,
     ) {
     }
 
@@ -71,14 +72,15 @@ final readonly class ChallengeResponseFactory
         $nonce   = $request->attributes->get('csp_nonce');
         $context = new ChallengeContext($zone->id->value, ChallengeContext::FIELD, is_string($nonce) && $nonce !== '' ? $nonce : null);
         $vars    = [
-            'code'      => self::CODE,
-            'reference' => $reference,
-            'zone'      => $zone->id->value,
-            'action'    => $this->verifyPath,
-            'return'    => $return ?? ReturnPath::of($request->getRequestUri()),
-            'field'     => $context->field,
-            'widget'    => $this->provider->render($context),
-            'error'     => $error,
+            'code'       => self::CODE,
+            'reference'  => $reference,
+            'zone'       => $zone->id->value,
+            'action'     => $this->verifyPath,
+            'return'     => $return ?? ReturnPath::of($request->getRequestUri()),
+            'field'      => $context->field,
+            'widget'     => $this->provider->render($context),
+            'error'      => $error,
+            'appeal_url' => $reference === null ? null : $this->appeals?->url($reference),
         ];
         if ($this->twig instanceof Environment && $this->forms instanceof FormFactoryInterface) {
             $form = $this->forms->createNamed('', ChallengeType::class, ['zone' => $vars['zone'], 'return' => $vars['return']], ['action' => $vars['action']]);
@@ -97,13 +99,16 @@ final readonly class ChallengeResponseFactory
     /**
      * The built-in page.
      *
-     * @param array{code: string, reference: ?string, zone: string, action: string, return: string, field: string, widget: string, error: ?string} $vars
+     * @param array{code: string, reference: ?string, zone: string, action: string, return: string, field: string, widget: string, error: ?string, appeal_url: ?string} $vars
      */
     private function minimal(array $vars): string
     {
         $title = $this->escape($this->trans('ai_guard.challenge.title', 'One moment, please'));
         $error = $vars['error'] === null ? '' : sprintf('<p role="alert">%s</p>', $this->escape($this->trans('ai_guard.challenge.' . $vars['error'], $vars['error'] === self::FAILED ? 'The check did not succeed. Please try again.' : 'Too many attempts. Please wait a minute and try again.')));
         $ref   = $vars['reference'] === null ? '' : sprintf('<p>%s <code>%s</code> <code>%s</code></p>', $this->escape($this->trans('ai_guard.blocked.reference', 'Reference:')), $this->escape($vars['reference']), $this->escape($vars['code']));
+        if ($vars['appeal_url'] !== null) {
+            $ref .= sprintf('<p><a href="%s">%s</a></p>', $this->escape($vars['appeal_url']), $this->escape($this->trans('ai_guard.appeal.link', 'Ask for a review')));
+        }
 
         return sprintf(
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>%s</title></head><body><main><h1>%s</h1><p>%s</p>%s'

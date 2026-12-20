@@ -238,7 +238,7 @@ final class GuardRequestTest extends TestCase
         $store  = new RecordingDecisionStore();
         $states = new InMemoryStateStore();
         $counts = (new Purger($store, $states, new StaticConfigProvider(new AiGuardSettings(decisionsRetentionDays: 30, aggregatesRetentionDays: 400)), new MockClock(Make::NOW), 7))->purge();
-        self::assertSame(['decisions' => 3, 'aggregates' => 2, 'catalog_states' => 0, 'allow_entries' => 0], $counts);
+        self::assertSame(['decisions' => 3, 'aggregates' => 2, 'catalog_states' => 0, 'allow_entries' => 0, 'appeals_expired' => 0, 'appeals' => 0], $counts);
         self::assertSame(['decisions<2026-11-17', 'aggregates<2025-11-12'], $store->purges);
         self::assertSame(7, $states->trimmedTo);
     }

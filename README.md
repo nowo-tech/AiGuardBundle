@@ -47,16 +47,21 @@ kernel serving thousands of requests of several tenants while the ranges change.
 - **Challenge (0.2, opt-in per zone):** a proof-of-work interstitial (AltchaTypeBundle) instead of a block for
   evidence-only verdicts; a stateless signed pass cookie bound to the client network, the browser and the zones
   (30 minutes), a rate-limited verify endpoint, never for verified bots.
+- **Appeals (0.2, opt-in):** the 403 and challenge pages link to a signed form carrying the decision reference
+  (proof of work, rate limits, plain-text message, optional contact e-mail off by default); instance admins approve or
+  reject in the admin pages, an approval can add an allow entry; `nowo:ai-guard:personal-data` for data subject
+  requests.
 - **Storage:** decision rows (30 days by default) for notable decisions, daily aggregates (400 days) for every
   decision, sync history; `nowo:ai-guard:purge` for retention. Or `store: none` for events and logs only.
 - **Privacy:** the client address is never stored: only a keyed hash of its /24 or /48 prefix with a monthly key, a
   User-Agent hash and, for bot classes only, a 256-byte User-Agent excerpt.
 - **Extensible:** your own evidence detectors (`#[AsAiGuardDetector]`), events `AiTrafficClassified`,
-  `AiPolicyEnforced`, `AiChallengeIssued`, `AiChallengePassed`, `AiCatalogUpdated`, `AiCatalogSyncFailed`.
+  `AiPolicyEnforced`, `AiChallengeIssued`, `AiChallengePassed`, `AiAppealSubmitted`, `AiAppealResolved`,
+  `AiCatalogUpdated`, `AiCatalogSyncFailed`.
 - **Admin pages (0.2, opt-in):** overview of the last 7 / 30 days, decision search by the 403 reference, decision
   details, catalog status; UiKit / FormKit, house access pattern (roles, checker port, access event with the tenant).
 - **Console:** `nowo:ai-guard:catalog:sync`, `catalog:import`, `catalog:status`, `classify`, `purge`,
-  `decisions:backfill-reference`.
+  `decisions:backfill-reference`, `personal-data`.
 
 ## Installation
 

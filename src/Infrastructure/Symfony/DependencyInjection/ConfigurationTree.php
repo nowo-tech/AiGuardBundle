@@ -41,6 +41,9 @@ final class ConfigurationTree
     /** Default path of the challenge verify endpoint. */
     public const CHALLENGE_PATH = '/_ai-guard/challenge';
 
+    /** Default path prefix of the public appeal form. */
+    public const APPEAL_PATH = '/_ai-guard/appeal';
+
     /** `challenge.provider` value of the proof-of-work form bundle (AltchaTypeBundle). */
     public const ALTCHA = 'altcha';
 
@@ -62,6 +65,9 @@ final class ConfigurationTree
         'aggregates_days'    => ['retention.aggregates_days', 'ai_guard.retention.aggregates_days'],
         'allow_entries_days' => ['retention.allow_entries_days', 'ai_guard.retention.allow_entries_days'],
         'pass_ttl'           => ['challenge.pass_ttl', 'ai_guard.challenge.pass_ttl'],
+        'collect_contact'    => ['appeals.collect_contact', 'ai_guard.appeals.collect_contact'],
+        'allow_days'         => ['appeals.allow_days', 'ai_guard.appeals.allow_days'],
+        'appeals_days'       => ['retention.appeals_days', 'ai_guard.retention.appeals_days'],
     ];
 
     /** Release of the identity stage (`authenticated` conditions, `allow_evidence_block`). */
@@ -88,6 +94,7 @@ final class ConfigurationTree
         self::storage($children);
         self::ui($children);
         self::challenge($children);
+        self::appeals($children);
         $children
             ->arrayNode('audit')
                 ->info('Audit trail of policy changes (0.2 S2).')
@@ -116,7 +123,21 @@ final class ConfigurationTree
             ->validate()
                 ->ifTrue(static fn (mixed $config): bool => is_array($config) && self::challengeZones($config) !== [] && (!is_array($config['challenge'] ?? null) || !is_string($config['challenge']['secret'] ?? null) || $config['challenge']['secret'] === ''))
                 ->thenInvalid('nowo_ai_guard.challenge.secret: a zone enables challenge, so set challenge.secret (env-only, at least 32 random bytes) to sign the passes.')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (mixed $config): bool => is_array($config) && self::appealsEnabled($config) && (!is_array($config['allowlist'] ?? null) || ($config['allowlist']['database'] ?? false) !== true))
+                ->thenInvalid('nowo_ai_guard.appeals.enabled: an approved appeal creates a database allow entry, so set allowlist.database: true (and keep decisions.store: dbal).')
             ->end();
+    }
+
+    /**
+     * Whether the appeals are on.
+     *
+     * @param array<mixed> $config the processed configuration
+     */
+    public static function appealsEnabled(array $config): bool
+    {
+        return is_array($config['appeals'] ?? null) && ($config['appeals']['enabled'] ?? false) === true;
     }
 
     /**
@@ -365,6 +386,7 @@ final class ConfigurationTree
                     ->integerNode('aggregates_days')->min(1)->max(3650)->defaultValue(400)->end()
                     ->integerNode('catalog_states_per_source')->min(1)->max(1000)->defaultValue(50)->end()
                     ->integerNode('allow_entries_days')->info('Days expired or revoked allow entries are kept. Runtime setting.')->min(1)->max(365)->defaultValue(90)->end()
+                    ->integerNode('appeals_days')->info('Days appeals are kept (open ones are closed as expired after it). Runtime setting.')->min(1)->max(365)->defaultValue(90)->end()
                 ->end()
             ->end()
             ->arrayNode('privacy')
@@ -483,6 +505,41 @@ final class ConfigurationTree
                 ->validate()
                     ->ifTrue(static fn (mixed $challenge): bool => is_array($challenge) && is_array($challenge['previous'] ?? null) && is_string($challenge['key_id'] ?? null) && array_key_exists($challenge['key_id'], $challenge['previous']))
                     ->thenInvalid('nowo_ai_guard.challenge.previous: the current key_id cannot also be a previous key.')
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `appeals` (0.2 S4): the public appeal form of the 403 and challenge pages and its abuse limits.
+     */
+    private static function appeals(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('appeals')
+                ->info('0.2: appeals. The 403 and challenge pages link to a form; admins review the appeals (needs allowlist.database).')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->defaultFalse()->end()
+                    ->scalarNode('path')
+                        ->info('Path prefix of the public form ({path}/{reference}; exempt from classification).')
+                        ->defaultValue(self::APPEAL_PATH)
+                        ->validate()->ifTrue(static fn (mixed $path): bool => !is_string($path) || preg_match('#^(/[A-Za-z0-9._~-]+)+$#D', $path) !== 1)->thenInvalid('nowo_ai_guard.appeals.path: a path such as /_ai-guard/appeal, got %s.')->end()
+                    ->end()
+                    ->booleanNode('collect_contact')->info('Ask for an optional contact e-mail (Q-AG2-6: off, the reference is enough). Runtime setting.')->defaultFalse()->end()
+                    ->integerNode('allow_days')->info('Expiry in days of the allow entry an approval creates (also capped by allowlist.max_days). Runtime setting.')->min(1)->max(365)->defaultValue(30)->end()
+                    ->integerNode('message_max')->info('Longest message, in characters.')->min(100)->max(1000)->defaultValue(1000)->end()
+                    ->integerNode('max_open')->info('New appeals are refused (with a static message) while this many are open.')->min(1)->max(1_000_000)->defaultValue(1000)->end()
+                    ->arrayNode('rate_limit')
+                        ->info('Submissions per hour, counted in a cache pool under keyed hashes (no address).')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->integerNode('per_prefix')->info('Per client network (/24 or /48).')->min(1)->max(1000)->defaultValue(3)->end()
+                            ->integerNode('per_reference')->info('Per decision reference.')->min(1)->max(1000)->defaultValue(3)->end()
+                            ->integerNode('global')->info('For the whole site.')->min(1)->max(100_000)->defaultValue(100)->end()
+                            ->integerNode('status_per_prefix')->info('Status page views per client network.')->min(1)->max(10_000)->defaultValue(60)->end()
+                            ->scalarNode('cache_pool')->info('PSR-6 pool of the counters (shared by every node in production).')->cannotBeEmpty()->defaultValue('cache.app')->end()
+                        ->end()
+                    ->end()
                 ->end()
             ->end();
     }

@@ -80,7 +80,7 @@ final class AdminUnitTest extends TestCase
         self::assertTrue($actor->holdsAny(['ROLE_ADMIN']));
         self::assertFalse($actor->holdsAny([]));
         foreach (AiGuardAction::cases() as $action) {
-            $change = in_array($action, [AiGuardAction::CreateAllowEntry, AiGuardAction::RevokeAllowEntry, AiGuardAction::ChangeZoneMode, AiGuardAction::ChangeSetting], true);
+            $change = in_array($action, [AiGuardAction::CreateAllowEntry, AiGuardAction::RevokeAllowEntry, AiGuardAction::ChangeZoneMode, AiGuardAction::ChangeSetting, AiGuardAction::DecideAppeal], true);
             self::assertSame($change ? AiGuardAction::MANAGE : AiGuardAction::ACCESS, $action->level(), $action->value);
         }
         $checker = new ConfigurableAiGuardAccessChecker(['ROLE_ADMIN'], []);

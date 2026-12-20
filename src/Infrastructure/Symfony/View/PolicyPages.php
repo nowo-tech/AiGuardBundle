@@ -82,7 +82,7 @@ final readonly class PolicyPages
         }
         $actions = [];
         if ($mayCreate) {
-            $actions[] = $this->opener('create', 'ai_guard.admin.allow.new', $this->urls->generate(AiGuardRouteLoader::ALLOW_NEW), 'ai-guard-allow-new');
+            $actions[] = $this->dialogOpener('create', 'ai_guard.admin.allow.new', $this->urls->generate(AiGuardRouteLoader::ALLOW_NEW), 'ai-guard-allow-new');
         }
 
         return new ListPage(
@@ -104,7 +104,7 @@ final readonly class PolicyPages
             function (mixed $row) use ($revoke): array {
                 $id = is_array($row) && is_string($row['id'] ?? null) ? $row['id'] : '';
 
-                return ($revoke[$id] ?? false) ? [$this->opener('revoke', 'ai_guard.admin.allow.revoke', $this->urls->generate(AiGuardRouteLoader::ALLOW_REVOKE, ['id' => $id]), 'ai-guard-allow-revoke')] : [];
+                return ($revoke[$id] ?? false) ? [$this->dialogOpener('revoke', 'ai_guard.admin.allow.revoke', $this->urls->generate(AiGuardRouteLoader::ALLOW_REVOKE, ['id' => $id]), 'ai-guard-allow-revoke')] : [];
             },
             null,
             new EmptyState(self::label($filtered ? 'ai_guard.admin.allow.empty_filtered' : 'ai_guard.admin.allow.empty')),
@@ -155,7 +155,7 @@ final readonly class PolicyPages
      */
     public function zone(array $zone, bool $mayChange, bool $writable): ShowPage
     {
-        $actions = $mayChange && $writable ? [$this->opener('edit', 'ai_guard.admin.zones.change', $this->urls->generate(AiGuardRouteLoader::ZONE_MODE, ['id' => $zone['zone']]), 'ai-guard-zone-mode')] : [];
+        $actions = $mayChange && $writable ? [$this->dialogOpener('edit', 'ai_guard.admin.zones.change', $this->urls->generate(AiGuardRouteLoader::ZONE_MODE, ['id' => $zone['zone']]), 'ai-guard-zone-mode')] : [];
 
         return new ShowPage(
             new PageHeader(
@@ -203,7 +203,7 @@ final readonly class PolicyPages
             rowActions: function (mixed $row) use ($editable): array {
                 $key = is_array($row) && is_string($row['key'] ?? null) ? $row['key'] : '';
 
-                return ($editable[$key] ?? false) ? [$this->opener('edit', 'ai_guard.admin.settings.edit', $this->urls->generate(AiGuardRouteLoader::SETTING_EDIT, ['key' => $key]), 'ai-guard-setting-edit')] : [];
+                return ($editable[$key] ?? false) ? [$this->dialogOpener('edit', 'ai_guard.admin.settings.edit', $this->urls->generate(AiGuardRouteLoader::SETTING_EDIT, ['key' => $key]), 'ai-guard-setting-edit')] : [];
             },
             bundle: AdminPages::BUNDLE,
             layout: $this->layout,
@@ -247,7 +247,7 @@ final readonly class PolicyPages
     /**
      * A deferred-dialog opener: a plain link to the form page (the no-JavaScript path) that the dialog loads.
      */
-    private function opener(string $kind, string $label, string $href, string $testid): Action
+    public function dialogOpener(string $kind, string $label, string $href, string $testid): Action
     {
         return new Action($kind, self::label($label), $href, attributes: ['data-testid' => $testid] + ThemeExtension::remoteFormOpener(self::DIALOG, $this->translator->trans($label, [], FormProfile::DOMAIN), false, $href));
     }

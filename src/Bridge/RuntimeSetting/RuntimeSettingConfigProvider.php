@@ -12,6 +12,7 @@ use Nowo\RuntimeSettingContract\Contract\RuntimeSettingDefinition;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
 
 use function is_array;
+use function is_bool;
 use function is_float;
 use function is_int;
 use function is_string;
@@ -51,6 +52,9 @@ final readonly class RuntimeSettingConfigProvider implements AiGuardConfigProvid
             $this->int('retention.aggregates_days') ?? $c->aggregatesRetentionDays,
             $this->int('retention.allow_entries_days') ?? $c->allowEntriesRetentionDays,
             $this->int('challenge.pass_ttl') ?? $c->challengePassTtl,
+            $this->bool('appeals.collect_contact') ?? $c->appealsCollectContact,
+            $this->int('appeals.allow_days') ?? $c->appealsAllowDays,
+            $this->int('retention.appeals_days') ?? $c->appealsRetentionDays,
         );
     }
 
@@ -109,6 +113,16 @@ final readonly class RuntimeSettingConfigProvider implements AiGuardConfigProvid
         $value = $this->value($key);
 
         return is_int($value) ? $value : null;
+    }
+
+    /**
+     * A boolean setting, or null.
+     */
+    private function bool(string $key): ?bool
+    {
+        $value = $this->value($key);
+
+        return is_bool($value) ? $value : null;
     }
 
     /**

@@ -26,7 +26,8 @@ events; tenant and settings ports; console.
   reference, catalog status, zone modes and runtime settings.
 - `challenge` action (proof of work / interstitial), opt-in per zone; in a zone that opted in it is the default for
   evidence-only verdicts instead of `log` (built: 0.2 S3).
-- Appeals: a form on the 403 page carrying the decision reference.
+- Appeals: a form on the 403 and challenge pages carrying the decision reference, reviewed by instance admins;
+  an approval can add an allow entry (built: 0.2 S4).
 - Reverse-DNS verification for operators that publish no ranges (in the sync, never on the request path).
 - More range feed formats.
 - Audit trail of policy changes when policy can be managed at runtime.

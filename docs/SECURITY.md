@@ -13,6 +13,7 @@
   - [Failure behaviour](#failure-behaviour)
   - [Exact identifiers](#exact-identifiers)
   - [Challenge and pass](#challenge-and-pass)
+  - [Appeals](#appeals)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Permissions and exposure](#permissions-and-exposure)
@@ -25,8 +26,9 @@
 
 ## Scope
 
-AiGuardBundle 0.1: the request listener (classification and policy), the 403 responses, the catalog sync / import
-commands (outbound HTTPS downloads), the DBAL stores and the console. No HTTP endpoint and no admin UI.
+AiGuardBundle 0.2: the request listener (classification and policy), the 403 responses, the catalog sync / import
+commands (outbound HTTPS downloads), the DBAL stores, the console and the opt-in HTTP surfaces: the admin pages and
+database allow entries, the challenge verify endpoint and the appeal form.
 
 ## Attack surface
 
@@ -36,6 +38,8 @@ commands (outbound HTTPS downloads), the DBAL stores and the console. No HTTP en
 | Range feeds | JSON downloaded from the catalog's vendor URLs | third party |
 | `catalog:import` | a local file chosen by an operator | operator |
 | Catalog data | the `ai-crawler-catalog` package (or `catalog.file`) | supply chain |
+| Appeal form and status page (0.2, opt-in) | reference, link and form tokens, message, contact e-mail, proof of work | hostile |
+| Admin review (0.2) | answer, allow entry choice, version | instance admins |
 | Configuration and host ports | YAML and host services | trusted |
 
 ## Threat model
@@ -52,6 +56,10 @@ commands (outbound HTTPS downloads), the DBAL stores and the console. No HTTP en
 | Guard error | outage | fail open with an error log (fail closed only when the zone opts in) |
 | Cached 403 served to humans | availability | `Cache-Control: no-store, private` |
 | Linking stored rows to people | privacy | prefix hash with a monthly key, no address, see [PRIVACY.md](PRIVACY.md) |
+| Appeal spam or flooding | queue and storage exhaustion, admin fatigue | signed link within the retention window, form token, single-use proof of work, hourly limits per network / reference / site, one open appeal per reference, `max_open`, message cap |
+| Appeal as a reference oracle | learning which references exist or what they decided | the same page and status code for every reference; the status page shows only the visitor's own network's appeal and no decision data |
+| Stored XSS through an appeal | admin session hijack | plain text (control and bidirectional characters removed), escaped output, never HTML or links |
+| Appeal self-approval of a spoofed crawler | bypass | an approval never allows a spoofed claim; the entry is a /24 or /48 prefix with an expiry |
 
 ## Mitigations
 
@@ -122,13 +130,35 @@ case-variant values never collapse into one aggregate.
   claims are blocked instead. Interstitial and verify responses are `no-store, private` with `X-Robots-Tag: noindex`.
 - Key rotation: `key_id` with `previous` (accepted until removed, never issued).
 
+### Appeals
+
+- The 403 and challenge pages link to `{appeals.path}/{reference}?t=<issued>.<mac>`: the MAC (HMAC-SHA256 under
+  `allowlist.prefix_key_secret`, label `appeal-link`, 32 hex, `hash_equals`) covers the reference and the time the
+  page was shown. The form opens only for a valid token not older than `retention.decisions_days` (and at most five
+  minutes in the future), so a guessed reference without a page is refused (410) and old references expire.
+- The form is public and starts no session. Its CSRF protection is a stateless token (label `appeal-form`) over the
+  reference, the HMAC of the visitor's /24 or /48 and an expiry within the hour; a post from another network, another
+  site (`Sec-Fetch-Site`, else `Origin`) or with an old token is refused (403). Then the proof of work (single use)
+  and only then the submission. The rate limits count first: per network, per reference and per site (keyed hashes,
+  hourly sliding windows, 429 with `Retry-After`); a refused network does not use up the reference or the site quota.
+- Answers are `no-store, private`, `noindex` and `Referrer-Policy: no-referrer` (the link token never leaks to another
+  site). The thank-you page is the same whether the reference exists, is new or was merged.
+- The message is normalised to plain text (newlines kept; control, tab and bidirectional override characters
+  removed) and capped (`message_max`); a post over eight times the cap is refused before it is scanned. Admin pages
+  print it escaped inside `<pre>`; nothing is turned into a link.
+- Review: deciding needs `security.manage_roles`, a CSRF token and the version shown; the appeal's tenant is checked
+  per record. Approve and its allow entry are written in one database unit, then compiled and audited. The resolve is
+  a compare-and-set (`version`, state `open`), so two admins cannot both decide an appeal.
+
 ## Secrets and cryptography
 
 `privacy.ip_hash_secret` (env-only, default `kernel.secret`) keys HMAC-SHA256 with a monthly derived key. SHA-256 for
 the User-Agent hash. `allowlist.prefix_key_secret` (env-only, default `kernel.secret`, at least 32 bytes: a shorter
 literal fails the build, a shorter environment value refuses prefix entries) keys the HMAC-SHA256 of allowed prefixes,
 so the database and the snapshot file never hold an address. `challenge.secret` and `challenge.previous` (env-only,
-at least 32 bytes) sign the challenge passes and key the rate-limit counters. No other secret is handled.
+at least 32 bytes) sign the challenge passes and key the rate-limit counters. With appeals, `allowlist.prefix_key_secret`
+also keys (under separate labels) the appeal links, the form tokens, the contact hashes and the appeal counters. No
+other secret is handled.
 
 ## Logging
 
@@ -137,8 +167,10 @@ address, a User-Agent or a feed body.
 
 ## Permissions and exposure
 
-Without `ui.enabled` and without a zone that enables challenge the bundle has no route, no controller and no form. A
-zone with challenge adds the anonymous `POST challenge.path` verify endpoint (above). With it, four read-only GET pages under
+Without `ui.enabled`, without a zone that enables challenge and without `appeals.enabled` the bundle has no route, no
+controller and no form. A zone with challenge adds the anonymous `POST challenge.path` verify endpoint (above);
+appeals add the anonymous `GET|POST {appeals.path}/{reference}` and `GET .../status` pages (above) and, with the
+pages, the appeal queue and review. With it, four read-only GET pages under
 `ui.path_prefix`, each behind `AiGuardGuard` (house access pattern: checker, then the `nowo_ai_guard.access_check`
 event; nobody signed in is denied unless `allow_unauthenticated`). The decision page checks a second time with the
 decision's tenant. The pages never show a client address (none is stored), a full hash or the User-Agent hash; the
@@ -181,6 +213,9 @@ the sync never downloads catalog data, only the range feeds the installed catalo
 - The ranges file is per node; a node whose sync fails serves older ranges until they go stale.
 - Allow entries reach the other nodes at their next compile (every minute when scheduled); a revoked entry keeps
   working there until then.
+- An appeal link can be shared: anyone holding it can send an appeal for that reference from their own network
+  (merged into the open one, and the allow entry of an approval is for the network of the first submission).
+- A tenant erasure removes allow entries from the database; the snapshots drop them at the next compile.
 - A zone mode or setting change compares the value the form showed with the current one, then writes: two admins
   saving within the same instant can both pass the check (the last write wins, both are audited).
 

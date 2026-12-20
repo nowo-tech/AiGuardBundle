@@ -42,7 +42,7 @@ use function strlen;
 /**
  * Registers the challenge services (0.2 S3) when at least one zone opted in: the pass codec (HMAC, env-only keys with
  * rotation), the gate of the request path, the pass issuer, the provider (the proof-of-work form bundle by default;
- * missing, the build fails, Q-AG2-2), the interstitial, the rate-limited verify endpoint and its route. The verify path
+ * missing, the build fails, Q-AG2-2; appeals use it too, {@see AppealDefinitions}), the interstitial, the rate-limited verify endpoint and its route. The verify path
  * and the proof-of-work bundle's challenge path are exempt from classification.
  *
  * @phpstan-type ChallengeConfig array{provider: string, altcha_profile: string, pass_ttl: int, secret: ?string, key_id: string, previous: array<string, string>, path: string, rate_limit: array{per_minute: int, cache_pool: string}}
@@ -56,7 +56,8 @@ final class ChallengeDefinitions
     public const ALTCHA_PARAMETER = 'nowo_ai_guard.challenge.altcha_profile';
 
     /**
-     * The exempt path patterns the challenge adds (none when no zone opted in).
+     * The exempt path patterns the challenge adds (none when no zone opted in): the verify path, and the proof-of-work
+     * bundle's challenge path (also for the appeal form).
      *
      * @param array<string, mixed> $config the processed configuration
      *
@@ -64,10 +65,12 @@ final class ChallengeDefinitions
      */
     public static function exemptPaths(array $config): array
     {
-        if (ConfigurationTree::challengeZones($config) === [] || !is_array($config['challenge'] ?? null) || !is_string($config['challenge']['path'] ?? null)) {
+        $zones   = ConfigurationTree::challengeZones($config) !== [];
+        $appeals = ConfigurationTree::appealsEnabled($config);
+        if ((!$zones && !$appeals) || !is_array($config['challenge'] ?? null) || !is_string($config['challenge']['path'] ?? null)) {
             return [];
         }
-        $paths = ['^' . preg_quote($config['challenge']['path']) . '$'];
+        $paths = $zones ? ['^' . preg_quote($config['challenge']['path']) . '$'] : [];
         if (($config['challenge']['provider'] ?? null) === ConfigurationTree::ALTCHA) {
             $paths[] = '^' . preg_quote(AltchaChallengeProvider::CHALLENGE_PATH) . '$';
         }
@@ -112,7 +115,7 @@ final class ChallengeDefinitions
             $challenge['key_id'],
         ]))->setArgument('$fallback', new Reference(AiGuardSettings::class))->setArgument('$logger', $logger)->addTag('monolog.logger', ['channel' => 'ai_guard']));
 
-        self::provider($container, $challenge);
+        self::provider($container, $challenge, 'a zone enables challenge');
         $container->setDefinition(ChallengeResponseFactory::class, new Definition(ChallengeResponseFactory::class, [
             new Reference(ChallengeProviderInterface::class),
             $challenge['path'],
@@ -153,14 +156,19 @@ final class ChallengeDefinitions
     }
 
     /**
-     * The provider: the proof-of-work form bundle (registered, or the build fails) or a host service.
+     * The provider (challenges and appeals share it, registered once): the proof-of-work form bundle (registered, or
+     * the build fails) or a host service.
      *
-     * @param ChallengeConfig $challenge
+     * @param array{provider: string, altcha_profile: string} $challenge
+     * @param string $why what needs it, for the error
      *
      * @throws InvalidArgumentException when the proof-of-work form bundle is missing
      */
-    private static function provider(ContainerBuilder $container, array $challenge): void
+    public static function provider(ContainerBuilder $container, array $challenge, string $why): void
     {
+        if ($container->hasAlias(ChallengeProviderInterface::class)) {
+            return;
+        }
         if ($challenge['provider'] !== ConfigurationTree::ALTCHA) {
             $container->setAlias(ChallengeProviderInterface::class, $challenge['provider']);
 
@@ -168,7 +176,7 @@ final class ChallengeDefinitions
         }
         $bundles = $container->hasParameter('kernel.bundles') ? $container->getParameter('kernel.bundles') : [];
         if (!is_array($bundles) || !in_array(NowoAltchaTypeBundle::class, $bundles, true)) {
-            throw new InvalidArgumentException('nowo_ai_guard.challenge: a zone enables challenge; register Nowo\AltchaTypeBundle\NowoAltchaTypeBundle (composer require nowo-tech/altcha-type-bundle), or set challenge.provider to your ChallengeProviderInterface service.');
+            throw new InvalidArgumentException('nowo_ai_guard.challenge: ' . $why . '; register Nowo\AltchaTypeBundle\NowoAltchaTypeBundle (composer require nowo-tech/altcha-type-bundle), or set challenge.provider to your ChallengeProviderInterface service.');
         }
         $container->setParameter(self::ALTCHA_PARAMETER, $challenge['altcha_profile']);
         $container->setDefinition(AltchaChallengeProvider::class, new Definition(AltchaChallengeProvider::class, [

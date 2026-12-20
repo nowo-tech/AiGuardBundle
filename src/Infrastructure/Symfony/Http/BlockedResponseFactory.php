@@ -23,7 +23,8 @@ use const ENT_SUBSTITUTE;
 /**
  * The 403 of a blocked request (contract section 9.1): `no-store, private`, never `Vary: User-Agent`. HTML page with
  * the short reference (Twig template `@NowoAiGuardBundle/blocked.html.twig`, overridable) or JSON problem details with
- * `AIG_001` (policy) / `AIG_002` (fail-closed). `auto` answers JSON when the client prefers it.
+ * `AIG_001` (policy) / `AIG_002` (fail-closed). `auto` answers JSON when the client prefers it. With
+ * `appeals.enabled` both carry the appeal link (`appeal_url`, JSON member `appeal`), 0.2 S4.
  */
 final readonly class BlockedResponseFactory
 {
@@ -39,7 +40,7 @@ final readonly class BlockedResponseFactory
     /**
      * Creates the blocked response factory.
      */
-    public function __construct(private ?Environment $twig = null, private ?TranslatorInterface $translator = null)
+    public function __construct(private ?Environment $twig = null, private ?TranslatorInterface $translator = null, private ?AppealLinker $appeals = null)
     {
     }
 
@@ -50,6 +51,7 @@ final readonly class BlockedResponseFactory
     {
         $code      = $decision->reason === ReasonCode::FailClosed ? self::CODE_FAIL_CLOSED : self::CODE_POLICY;
         $reference = $decision->id->reference();
+        $appeal    = $this->appeals?->url($reference);
         $json      = $zone->response === 'json' || ($zone->response === 'auto' && in_array($request->getPreferredFormat('html'), ['json', 'jsonld'], true));
         if ($json) {
             $response = new JsonResponse([
@@ -59,9 +61,9 @@ final readonly class BlockedResponseFactory
                 'detail'    => $this->trans('ai_guard.blocked.detail', 'Automated access to this resource is not allowed.'),
                 'code'      => $code,
                 'reference' => $reference,
-            ], Response::HTTP_FORBIDDEN, ['Content-Type' => 'application/problem+json']);
+            ] + ($appeal === null ? [] : ['appeal' => $appeal]), Response::HTTP_FORBIDDEN, ['Content-Type' => 'application/problem+json']);
         } else {
-            $response = new Response($this->html($code, $reference), Response::HTTP_FORBIDDEN, ['Content-Type' => 'text/html; charset=UTF-8']);
+            $response = new Response($this->html($code, $reference, $appeal), Response::HTTP_FORBIDDEN, ['Content-Type' => 'text/html; charset=UTF-8']);
         }
         $response->headers->set('Cache-Control', 'no-store, private');
 
@@ -71,20 +73,21 @@ final readonly class BlockedResponseFactory
     /**
      * The HTML body (the template when Twig is available, a minimal page otherwise).
      */
-    private function html(string $code, string $reference): string
+    private function html(string $code, string $reference, ?string $appeal): string
     {
         if ($this->twig instanceof Environment) {
-            return $this->twig->render('@NowoAiGuardBundle/blocked.html.twig', ['code' => $code, 'reference' => $reference]);
+            return $this->twig->render('@NowoAiGuardBundle/blocked.html.twig', ['code' => $code, 'reference' => $reference, 'appeal_url' => $appeal]);
         }
         $title = $this->escape($this->trans('ai_guard.blocked.title', 'Access refused'));
 
         return sprintf(
-            '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>%s</title></head><body><main><h1>%s</h1><p>%s</p><p>%s <code>%s</code></p></main></body></html>',
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>%s</title></head><body><main><h1>%s</h1><p>%s</p><p>%s <code>%s</code></p>%s</main></body></html>',
             $title,
             $title,
             $this->escape($this->trans('ai_guard.blocked.detail', 'Automated access to this resource is not allowed.')),
             $this->escape($this->trans('ai_guard.blocked.reference', 'Reference:')),
             $this->escape($reference),
+            $appeal === null ? '' : sprintf('<p><a href="%s">%s</a></p>', $this->escape($appeal), $this->escape($this->trans('ai_guard.appeal.link', 'Ask for a review'))),
         );
     }
 

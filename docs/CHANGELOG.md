@@ -81,6 +81,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   without a host `challenge.provider`), without its replay protection, without `symfony/asset` or without
   `symfony/rate-limiter` fails the build. Ports `ChallengeProviderInterface` and `PassTokenCodecInterface`.
 - Events `AiChallengeIssued` (every interstitial, ids and codes) and `AiChallengePassed` (zone and expiry).
+- Appeals (`appeals.enabled: false` by default; needs `allowlist.database: true`): the 403 page and the challenge
+  page link to a form at `appeals.path` (default `/_ai-guard/appeal/{reference}`, exempt from classification; the
+  JSON 403 body gains an `appeal` member). The link signs the reference and the time it was shown, so the form opens
+  only within `retention.decisions_days`. The message is plain text (control and bidirectional characters removed, at
+  most `appeals.message_max`, default 1000 characters) and is always printed escaped; a contact e-mail is asked only
+  with `appeals.collect_contact` (Q-AG2-6: off). Spam and abuse limits: a stateless form token signed with the
+  reference and the visitor's network (one hour; a cross-site `Origin` / `Sec-Fetch-Site` is refused), the challenge
+  provider's single-use proof of work, hourly limits per network, per reference and for the site
+  (`appeals.rate_limit`, keyed hashes in a cache pool), one open appeal per reference (later submissions are merged
+  and counted), and `appeals.max_open`. The thank-you page is the same for every reference (no oracle); a status page
+  shows the appeal sent from the visitor's own network and the admin's answer.
+- Appeal queue and review in the admin pages (instance admins, Q-AG2-9): filters, keyset pager, the rules whose
+  appeals were accepted more than 20 % of the time in the last 7 days, the appeal page (decision summary, whether the
+  appellant's network is the decision's, the message as escaped preformatted text) and approve / reject in the
+  deferred dialog with CSRF, a required answer (at most 500 characters, shown to the appellant) and the version shown
+  (a change made meanwhile is refused). Approving can create a prefix allow entry for the appellant's network
+  (source `appeal`, zone, `appeals.allow_days` capped by `allowlist.max_days`); never for a spoofed claim. Audit
+  actions `appeal.approve` / `appeal.reject`, `AiGuardAction` `appeals.view`, `appeal.view` and `appeal.decide`,
+  events `AiAppealSubmitted` and `AiAppealResolved`.
+- New table `ai_guard_appeal` (no address: the monthly prefix hash and the allow key only). `nowo:ai-guard:purge`
+  closes open appeals older than `retention.appeals_days` (default 90, runtime setting) as expired, clearing the
+  message and the contact, and deletes resolved ones after the same time.
+- Personal data operations: port `AiGuardPersonalDataInterface` (count, export, erase by contact e-mail or by tenant;
+  a tenant erasure also removes its allow entries, decisions and daily aggregates) and
+  `nowo:ai-guard:personal-data {count|export|erase} --contact=<e-mail> | --tenant=<ref>`.
+- Runtime settings `appeals.collect_contact`, `appeals.allow_days` and `retention.appeals_days`.
 
 ## [0.1.0] - 2026-12-17
 

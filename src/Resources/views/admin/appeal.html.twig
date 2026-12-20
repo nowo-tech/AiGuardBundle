@@ -1,0 +1,14 @@
+{# AI Guard appeal (UiKit show scaffold) with the deferred approve / reject dialog. The message is the appellant's plain text: printed escaped and preformatted, never as HTML, links never made clickable. Variables: page (View\ShowPage), message, dialog (id). #}
+{% extends '@NowoUiKit/page/show.html.twig' %}
+
+{% block nowo_ui_show_after %}
+    <section class="{{ nowo_ui_class('card', page.bundle) }}" aria-labelledby="ai-guard-appeal-message-title">
+        <h2 id="ai-guard-appeal-message-title">{{ 'ai_guard.admin.appeals.field.message'|trans({}, 'NowoAiGuardBundle') }}</h2>
+        {% if message == '' %}
+            <p data-testid="ai-guard-appeal-message-cleared">{{ 'ai_guard.admin.appeals.message_cleared'|trans({}, 'NowoAiGuardBundle') }}</p>
+        {% else %}
+            <pre data-testid="ai-guard-appeal-message">{{ message }}</pre>
+        {% endif %}
+    </section>
+    {{ include(nowo_ui_partial('remote_form_dialog', page.bundle), {id: dialog, title: 'ai_guard.admin.appeals.review'|trans({}, 'NowoAiGuardBundle'), size: 'md', bundle: page.bundle, attr: {'data-testid': 'ai-guard-policy-dialog'}}) }}
+{% endblock %}

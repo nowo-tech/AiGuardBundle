@@ -1,0 +1,54 @@
+{# Public appeal page (0.2 S4). Override in templates/bundles/NowoAiGuardBundle/appeal.html.twig. Variables: state ("form", "thanks", "invalid_link", "too_many", "full" or "status"), reference, form (state "form": message, optional contact, hidden t and token), widget (provider HTML with the proof-of-work field, raw), error (null, "token", "solution", "message", "contact" or "network"), message_max, status_url (state "thanks"), appeal (state "status": null or {status, created_at, resolved_at, reply}). Every value is escaped: the reply is plain text. Keep the form and the widget. #}
+<!doctype html>
+<html lang="{{ app.request.locale|default('en') }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
+    <title>{{ 'ai_guard.appeal.title'|trans({}, 'NowoAiGuardBundle') }}</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { margin: 0; font: 16px/1.5 system-ui, sans-serif; display: grid; min-height: 100vh; place-items: center; }
+        main { max-width: 38rem; width: 100%; padding: 2rem 1rem; box-sizing: border-box; }
+        form { display: grid; gap: 1rem; }
+        label { font-weight: 600; display: block; }
+        textarea, input[type="email"] { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5rem; }
+        button { font: inherit; padding: 0.5rem 1.25rem; cursor: pointer; justify-self: start; }
+        .reply { white-space: pre-wrap; overflow-wrap: anywhere; }
+        code { font-size: 0.95em; }
+    </style>
+</head>
+<body>
+<main data-testid="ai-guard-appeal" data-state="{{ state }}">
+    <h1>{{ 'ai_guard.appeal.title'|trans({}, 'NowoAiGuardBundle') }}</h1>
+    <p>{{ 'ai_guard.blocked.reference'|trans({}, 'NowoAiGuardBundle') }} <code>{{ reference }}</code></p>
+    {% if state == 'form' %}
+        <p>{{ 'ai_guard.appeal.intro'|trans({}, 'NowoAiGuardBundle') }}</p>
+        {% if error %}<p role="alert" data-testid="ai-guard-appeal-error" data-error="{{ error }}">{{ ('ai_guard.appeal.error.' ~ error)|trans({'%max%': message_max}, 'NowoAiGuardBundle') }}</p>{% endif %}
+        {{ form_start(form) }}
+            {{ form_row(form.message) }}
+            {% if form.contact is defined %}{{ form_row(form.contact) }}{% endif %}
+            {{ form_widget(form.t) }}
+            {{ form_widget(form.token) }}
+            {{ widget|raw }}
+            <noscript><p>{{ 'ai_guard.challenge.noscript'|trans({}, 'NowoAiGuardBundle') }}</p></noscript>
+            <button type="submit" data-testid="ai-guard-appeal-submit">{{ 'ai_guard.appeal.submit'|trans({}, 'NowoAiGuardBundle') }}</button>
+        {{ form_end(form, {render_rest: false}) }}
+        <p><small>{{ 'ai_guard.appeal.privacy'|trans({}, 'NowoAiGuardBundle') }}</small></p>
+    {% elseif state == 'thanks' %}
+        <p role="status" data-testid="ai-guard-appeal-thanks">{{ 'ai_guard.appeal.thanks'|trans({}, 'NowoAiGuardBundle') }}</p>
+        {% if status_url %}<p><a href="{{ status_url }}" data-testid="ai-guard-appeal-status-link">{{ 'ai_guard.appeal.status_link'|trans({}, 'NowoAiGuardBundle') }}</a></p>{% endif %}
+    {% elseif state == 'status' %}
+        {% if appeal is null %}
+            <p data-testid="ai-guard-appeal-status" data-status="none">{{ 'ai_guard.appeal.status.none'|trans({}, 'NowoAiGuardBundle') }}</p>
+        {% else %}
+            <p data-testid="ai-guard-appeal-status" data-status="{{ appeal.status }}">{{ ('ai_guard.appeal.status.' ~ appeal.status)|trans({'%date%': appeal.resolved_at ?? appeal.created_at}, 'NowoAiGuardBundle') }}</p>
+            {% if appeal.reply %}<h2>{{ 'ai_guard.appeal.reply'|trans({}, 'NowoAiGuardBundle') }}</h2><p class="reply" data-testid="ai-guard-appeal-reply">{{ appeal.reply }}</p>{% endif %}
+        {% endif %}
+    {% else %}
+        <p role="alert" data-testid="ai-guard-appeal-unavailable">{{ ('ai_guard.appeal.' ~ state)|trans({}, 'NowoAiGuardBundle') }}</p>
+    {% endif %}
+</main>
+</body>
+</html>

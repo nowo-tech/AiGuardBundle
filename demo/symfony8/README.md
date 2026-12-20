@@ -19,6 +19,10 @@ One guard, four zones (`config/packages/nowo_ai_guard.yaml`, global mode `enforc
 | `members` | `^/members(/|$)` | enforce | challenge (0.2): a proof of work in the browser (AltchaTypeBundle), then a pass cookie for 30 minutes; spoofed bots blocked |
 | `default` | everything else | observe | classified and logged only |
 
+Appeals (0.2) are on: every 403 and challenge page links to `/_ai-guard/appeal/{reference}`, where the visitor solves
+the proof of work and sends a short message (no contact field by default). The status page shows whether the appeal is
+open, approved or rejected. The admin pages that review appeals are not enabled in this demo.
+
 Pages: `/` (zones and the verdict of the current request), `/docs/{page}` (`docs_show`), `/app/dashboard`
 (`app_dashboard`), `/members` (`members`, behind the challenge; the pass cookie is `Secure`, which browsers accept on
 `localhost` / `127.0.0.1`), `/api/ping` (`api_ping`, `{"ok":true}`), `/decisions` (latest 50 rows of
@@ -43,12 +47,13 @@ curl -i http://localhost:8291/docs/intro                          # 200
 Decisions are written after the response (`kernel.terminate`), so reload `/decisions` once if a row is missing. Allow
 decisions are not stored as rows (`decisions.sample_rate` 0); they only increment the daily totals.
 
-The IP hash secret is the placeholder `AI_GUARD_IP_SECRET` of `.env.example`; use a real random value anywhere else.
+The IP hash, challenge and prefix key secrets are the placeholders `AI_GUARD_IP_SECRET`, `AI_GUARD_CHALLENGE_SECRET`
+and `AI_GUARD_PREFIX_KEY_SECRET` of `.env.example`; use real random values anywhere else.
 
 ## Checks
 
 ```bash
 make test      # lint:container, lint:twig
 make verify    # HTTP 200 on /
-make test-e2e  # Playwright (official image), after make up; 7 tests
+make test-e2e  # Playwright (official image), after make up; 12 tests
 ```

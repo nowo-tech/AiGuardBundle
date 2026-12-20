@@ -51,3 +51,11 @@ nowo_ai_guard:
         ip_hash_secret: '%env(AI_GUARD_IP_SECRET)%'
     challenge:
         secret: '%env(AI_GUARD_CHALLENGE_SECRET)%'   # signs the pass cookies; at least 32 random bytes
+    # Appeals (0.2): the 403 and challenge pages link to a form that carries the decision reference; the visitor solves
+    # the same proof of work and writes a short message. Instance admins review appeals in the admin pages (not
+    # enabled in this demo); the console `nowo:ai-guard:personal-data` answers data subject requests.
+    allowlist:
+        database: true   # appeals sign their links with prefix_key_secret and an approval can add an allow entry
+        prefix_key_secret: '%env(AI_GUARD_PREFIX_KEY_SECRET)%'   # at least 32 random bytes
+    appeals:
+        enabled: true

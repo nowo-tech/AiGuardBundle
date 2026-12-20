@@ -103,3 +103,39 @@ test.describe('AI Guard challenge', () => {
     expect(answer.headers()['location']).toBeUndefined();
   });
 });
+
+/** 0.2 appeals: the 403 page links to the form, the visitor solves the proof of work, sends a message and sees the status. */
+test.describe('AI Guard appeals', () => {
+  test('a refused visitor appeals from the 403 page and sees the open status', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({ userAgent: GPTBOT_UA });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const refused = await page.goto('/docs/intro');
+    expect(refused?.status()).toBe(403);
+    const link = page.getByTestId('ai-guard-appeal-link');
+    await expect(link).toHaveAttribute('href', /^\/_ai-guard\/appeal\/[0-9A-Za-z]{10}\?t=\d+\.[0-9a-f]{32}$/);
+    await link.click();
+    await expect(page.getByTestId('ai-guard-appeal')).toHaveAttribute('data-state', 'form');
+    await page.getByTestId('ai-guard-appeal-message').fill('I am testing the demo; please let me read the docs.');
+    await page.locator('altcha-widget label').first().click();
+    await expect(page.locator('input[name="ai_guard_solution"]'), errors.join('\n')).not.toHaveValue('', { timeout: 90_000 });
+    await page.getByTestId('ai-guard-appeal-submit').click();
+    await expect(page.getByTestId('ai-guard-appeal-thanks')).toBeVisible();
+    await page.getByTestId('ai-guard-appeal-status-link').click();
+    await expect(page.getByTestId('ai-guard-appeal-status')).toHaveAttribute('data-status', 'open');
+    await context.close();
+  });
+
+  test('a forged or unsigned appeal link is refused', async ({ request }) => {
+    const unsigned = await request.get('/_ai-guard/appeal/ABCDEFGHJK');
+    expect(unsigned.status()).toBe(410);
+    expect(unsigned.headers()['cache-control']).toContain('no-store');
+    const forged = await request.post('/_ai-guard/appeal/ABCDEFGHJK?t=1.00000000000000000000000000000000', {
+      form: { 'ai_guard_appeal[message]': 'hi' },
+      maxRedirects: 0,
+    });
+    expect(forged.status()).toBe(410);
+  });
+});
