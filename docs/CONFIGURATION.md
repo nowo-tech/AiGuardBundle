@@ -9,6 +9,7 @@
 - [Allowlist](#allowlist)
 - [Evidence scoring](#evidence-scoring)
 - [Catalog and ranges](#catalog-and-ranges)
+- [Rate-limit counters](#rate-limit-counters)
 - [Decisions and retention](#decisions-and-retention)
 - [Privacy](#privacy)
 - [Doctrine](#doctrine)
@@ -102,7 +103,8 @@ nowo_ai_guard:
         path: /_ai-guard/challenge   # verify endpoint (POST, exempt from classification)
         rate_limit:
             per_minute: 30        # verify attempts per minute and client /24 or /48
-            cache_pool: cache.app # counters (shared by every node in production)
+            global_per_minute: 600   # verify attempts per minute for the whole site (counted first)
+            cache_pool: cache.app # counters: a dedicated pool that drops expired items (see "Rate-limit counters")
     appeals:                      # 0.2: the appeal form of the 403 and challenge pages (needs allowlist.database)
         enabled: false
         path: /_ai-guard/appeal   # {path}/{reference} and {path}/{reference}/status (public, exempt)
@@ -115,7 +117,7 @@ nowo_ai_guard:
             per_reference: 3
             global: 100
             status_per_prefix: 60 # status page views
-            cache_pool: cache.app
+            cache_pool: cache.app # see "Rate-limit counters"; per_reference and global count only valid posts
 ```
 
 ## Modes
@@ -214,8 +216,10 @@ shown at an older version is refused). One entry per kind, value, zone and tenan
 
 The request path never queries the database: each node reads `snapshot_path`, written atomically after every change
 made on the node and by `nowo:ai-guard:allowlist:compile` (schedule it every minute on every node so changes made
-elsewhere and expiries arrive). Workers check the file stamp every `catalog.refresh_seconds` and keep the last good
-snapshot when the file is broken. The build fails when `prefix_key_secret` is a literal shorter than 32 bytes; an
+elsewhere and expiries arrive). Workers check the file stamp every `catalog.refresh_seconds`, read the file again at
+least every 60 seconds whatever the stamp (a new file can get back an old one's inode, mtime second and size), and
+keep the last good snapshot when the file is broken. The file is written with mode 0640 whatever the umask: the web
+server and the user that runs the compile command must share its group. The build fails when `prefix_key_secret` is a literal shorter than 32 bytes; an
 environment value is checked when the first prefix entry is created or matched.
 
 ## Evidence scoring
@@ -229,9 +233,37 @@ Built-in evidence: `UA_CONFLICT` (tokens of two operators); your detectors add m
 
 The catalog data is read from the `nowo-tech/ai-crawler-catalog` package (or `catalog.file`). Ranges accepted by a
 sync or an import are written atomically to `snapshot_path`; each worker re-reads it when its stamp changes (checked at
-most every `refresh_seconds`). Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
+most every `refresh_seconds`) and at least every 60 seconds whatever the stamp. Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
 is refused when it is empty, has a network broader than /8 (IPv4) or /16 (IPv6), or changes its prefix count by more
 than `max_change_ratio`.
+
+## Rate-limit counters
+
+The verify endpoint (`challenge.rate_limit`) and the appeal form (`appeals.rate_limit`) count in a PSR-6 pool under
+keyed hashes (no address). Every new client network adds an item, so give them a dedicated pool that drops expired
+items and is shared by every node: Redis (keys expire with their TTL) or, on a single node, APCu. Avoid the default
+`cache.app` when it is a filesystem pool: expired items stay on disk until `cache:pool:prune`.
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.ai_guard_rate_limiter:
+                adapter: cache.adapter.redis   # or cache.adapter.apcu on a single node
+                default_lifetime: 3600
+nowo_ai_guard:
+    challenge:
+        rate_limit: { cache_pool: cache.ai_guard_rate_limiter }
+    appeals:
+        rate_limit: { cache_pool: cache.ai_guard_rate_limiter }
+```
+
+`challenge.rate_limit.global_per_minute` caps the verify attempts of the whole site and counts before the per-network
+limit, so an attacker rotating networks (IPv6 /48s) cannot get past it and creates at most that many counters a
+minute; while it refuses, visitors who already hold a pass are not affected. The appeal form checks the per-network
+limit first and counts the per-reference and site limits only for posts with a valid link, form token and proof of
+work. The proof-of-work bundle's challenge endpoint (`/_nowo/altcha/challenge`) is not limited by this bundle; see
+[SECURITY.md](SECURITY.md#limits-dos-and-timeouts).
 
 ## Decisions and retention
 
@@ -342,11 +374,14 @@ the form opens only within `retention.decisions_days`. The build fails without `
 creates a database allow entry), TwigBundle, `symfony/form`, `symfony/rate-limiter` or the challenge provider (the
 proof-of-work form bundle with `challenge.provider: altcha`, its replay protection and `symfony/asset`).
 
-A submission is refused (in this order) over the hourly limits, without the form token of the page (signed with the
-reference and the visitor's /24 or /48, one hour) or from another site, without a valid single-use proof of work, with
-an empty or too long message or an invalid contact, and while `max_open` appeals are open. One appeal per reference is
+A submission is refused (in this order) over the hourly limit of its network, without a valid link token, without
+the form token of the page (signed with the reference and the visitor's /24 or /48, one hour) or from another site,
+without a valid single-use proof of work, over the hourly limits of the reference or the site (counted only here, so
+junk posts cannot use them up), with an empty or too long message or an invalid contact, and while `max_open` appeals
+are open. One appeal per reference is
 open at a time: later submissions are merged into it (`submissions` counts them). Every key and counter is an HMAC
 under `allowlist.prefix_key_secret`.
 
 The review pages are under `ui.path_prefix` (`/appeals`); deciding needs `security.manage_roles` (instance admins,
-Q-AG2-9) and a host checker sees `appeals.view`, `appeal.view` and `appeal.decide` with the appeal's tenant.
+Q-AG2-9) and a host checker sees `appeals.view`, `appeal.view` and `appeal.decide` with the appeal's tenant. When the
+appellant's network is not the decision's (for example a shared link), the approve form starts with "allow" unchecked.

@@ -37,6 +37,9 @@ events; tenant and settings ports; console.
 - Browser agents and signed agents (`verified_agent`, HTTP message signatures).
 - `throttle` and `flag` actions.
 - An API and MCP operations for the decisions and the policy.
+- Tenant-scoped admins. Prerequisite: the decision, appeal and allowlist list pages (and any list in the API) must
+  first filter their rows by the tenants the actor may see. In 0.2 they are checked with the filter's tenant only,
+  which is right for instance admins (Q-AG2-9); the per-record checks already use the record's tenant.
 
 ## 0.4.0 and later
 

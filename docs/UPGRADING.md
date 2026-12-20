@@ -98,6 +98,9 @@ Then schedule the compile every minute on every node (each node keeps its own sn
 * * * * * php bin/console nowo:ai-guard:allowlist:compile
 ```
 
+The snapshot file is written with mode 0640 whatever the umask: run the compile as a user in the web server's group
+(or as the web server's user), so the workers can read it.
+
 `allowlist.prefix_key_secret` keys the prefix entries (default `%kernel.secret%`, at least 32 bytes). Set it from the
 environment and never change it: a new secret makes existing prefix entries match nothing.
 
@@ -162,6 +165,25 @@ nowo_ai_guard:
         enabled: true
         # collect_contact: false     # Q-AG2-6: the reference is enough
         # rate_limit: { per_prefix: 3, per_reference: 3, global: 100, cache_pool: cache.app }
+```
+
+The challenge and appeal counters live in `challenge.rate_limit.cache_pool` and `appeals.rate_limit.cache_pool`
+(`cache.app` by default). Give them a dedicated pool that drops expired items, shared by every node: Redis (keys
+expire with their TTL) or, on a single node, APCu. A filesystem pool keeps expired items until a prune, so a flood
+from many networks grows the disk of a pool the application also uses (schedule `cache:pool:prune` if you keep one).
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.ai_guard_rate_limiter:
+                adapter: cache.adapter.redis   # or cache.adapter.apcu on a single node
+                default_lifetime: 3600
+nowo_ai_guard:
+    challenge:
+        rate_limit: { cache_pool: cache.ai_guard_rate_limiter }   # global_per_minute: 600 caps the whole site
+    appeals:
+        rate_limit: { cache_pool: cache.ai_guard_rate_limiter }
 ```
 
 The table `nowo_ai_guard_appeal`; on MySQL the migration amounts to (binary collations on the exact-match columns):

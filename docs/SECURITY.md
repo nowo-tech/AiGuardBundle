@@ -122,8 +122,9 @@ case-variant values never collapse into one aggregate.
   User-Agent a copied cookie works until it expires (Q-AG2-5); the cookie is `HttpOnly`, `Secure` and `__Host-`.
 - The proof of work is verified by the proof-of-work form bundle (signature, expiry, profile, single use through its
   replay cache; the build requires the replay protection). Nothing is stored in the database.
-- The verify endpoint is rate-limited per client network (keyed hash, 30 per minute by default, 429 with
-  `Retry-After`), accepts POST only, answers 400 for an unknown zone or a zone without the opt-in, and redirects only
+- The verify endpoint is rate-limited for the whole site (600 per minute by default, counted first, so rotating
+  networks does not get past it and at most that many counters are created a minute) and per client network (keyed
+  hash, 30 per minute by default), 429 with `Retry-After`, accepts POST only, answers 400 for an unknown zone or a zone without the opt-in, and redirects only
   to a same-origin path (`/x`, never `//x`, `\`, a scheme, whitespace or control characters; anything else is `/`).
   It has no CSRF token: it is stateless, and a forged post can only give the visitor a pass of their own.
 - A pass turns only `challenge` into `allow`: it never lifts a block. Verified bots are never challenged; spoofed
@@ -139,13 +140,15 @@ case-variant values never collapse into one aggregate.
 - The form is public and starts no session. Its CSRF protection is a stateless token (label `appeal-form`) over the
   reference, the HMAC of the visitor's /24 or /48 and an expiry within the hour; a post from another network, another
   site (`Sec-Fetch-Site`, else `Origin`) or with an old token is refused (403). Then the proof of work (single use)
-  and only then the submission. The rate limits count first: per network, per reference and per site (keyed hashes,
-  hourly sliding windows, 429 with `Retry-After`); a refused network does not use up the reference or the site quota.
+  and only then the submission. The per-network limit counts first, before any token is checked; the per-reference
+  and per-site limits count only posts with a valid link, form token and proof of work, so junk posts from many
+  networks cannot use up the site quota (keyed hashes, hourly sliding windows, 429 with `Retry-After`).
 - Answers are `no-store, private`, `noindex` and `Referrer-Policy: no-referrer` (the link token never leaks to another
   site). The thank-you page is the same whether the reference exists, is new or was merged.
 - The message is normalised to plain text (newlines kept; control, tab and bidirectional override characters
   removed) and capped (`message_max`); a post over eight times the cap is refused before it is scanned. Admin pages
-  print it escaped inside `<pre>`; nothing is turned into a link.
+  print it escaped inside `<pre>`; nothing is turned into a link. When the appellant's network is not the decision's,
+  the approve form starts with "allow" unchecked, so a shared link does not silently allow the first poster's network.
 - Review: deciding needs `security.manage_roles`, a CSRF token and the version shown; the appeal's tenant is checked
   per record. Approve and its allow entry are written in one database unit, then compiled and audited. The resolve is
   a compare-and-set (`version`, state `open`), so two admins cannot both decide an appeal.
@@ -170,8 +173,9 @@ address, a User-Agent or a feed body.
 Without `ui.enabled`, without a zone that enables challenge and without `appeals.enabled` the bundle has no route, no
 controller and no form. A zone with challenge adds the anonymous `POST challenge.path` verify endpoint (above);
 appeals add the anonymous `GET|POST {appeals.path}/{reference}` and `GET .../status` pages (above) and, with the
-pages, the appeal queue and review. With it, four read-only GET pages under
-`ui.path_prefix`, each behind `AiGuardGuard` (house access pattern: checker, then the `nowo_ai_guard.access_check`
+pages, the appeal queue and review. `ui.enabled` adds the read-only GET pages under `ui.path_prefix` (overview,
+decisions, decision, catalog, zones, zone, settings; the allowlist with `allowlist.database`, the appeal queue and
+appeal page with appeals), each behind `AiGuardGuard` (house access pattern: checker, then the `nowo_ai_guard.access_check`
 event; nobody signed in is denied unless `allow_unauthenticated`). The decision page checks a second time with the
 decision's tenant. The pages never show a client address (none is stored), a full hash or the User-Agent hash; the
 User-Agent excerpt only for bot classes. The console commands are for operators with shell access. `classify` neither
@@ -179,7 +183,9 @@ stores nor dispatches.
 
 The change routes (new and revoked allow entries, zone mode, settings) need `security.manage_roles` on top of the page
 access, are checked again with the tenant of the entry (and the tenant typed in the form), and accept POST only with a
-CSRF token. A revoke or change shown at an older version or value is refused. Every saved change is written to the
+CSRF token. A revoke or change shown at an older version or value is refused. The list pages (decisions, appeals,
+allowlist) are checked with the filter's tenant and do not restrict their rows to the actor's tenants: right for
+instance admins (Q-AG2-9); tenant-scoped admins need that filter first (see [ROADMAP.md](ROADMAP.md)). Every saved change is written to the
 audit sink with its actor. Allow entries never allow a spoofed claim, cannot be wider than /8 or /16, and always
 expire.
 
@@ -189,11 +195,27 @@ Request path: in-memory work only, bounded by the catalog size; the settings, te
 from memory. Writes happen after the response. Sync: timeout, size, prefix and depth caps above; purge deletes in
 chunks.
 
+The challenge and appeal counters add one cache item per client network. Use a dedicated pool that drops expired
+items (Redis, or APCu on a single node) for `challenge.rate_limit.cache_pool` and `appeals.rate_limit.cache_pool`,
+not a filesystem `cache.app` (expired items stay until a prune); see
+[CONFIGURATION.md](CONFIGURATION.md#rate-limit-counters). The proof-of-work bundle's challenge endpoint
+(`/_nowo/altcha/challenge`, exempt from classification) is not rate-limited by this bundle: generating a challenge is
+a cheap HMAC with no storage, and a per-network counter there would add a cache write per request. Rely on that
+bundle's guidance, or limit the path at the reverse proxy or with the framework's rate limiter.
+
+The allowlist snapshot is written with mode 0640 whatever the umask (the content is HMACs, operator ids, CIDRs and
+expiries, not secret); the web server and the compile command's user share its group. Workers read it again at
+least every 60 seconds whatever its stamp, as they do for the ranges file, so a new file that reuses an old one's
+inode, mtime second and size cannot keep a revoked entry in force.
+
 ## CSRF and admin UI
 
 The filter forms are GET forms without CSRF (they change nothing); the cursors are validated by shape and only order
-rows (a tampered one is the first page). Every change form is a POST form with its own CSRF token id; an invalid
-token answers 422 and changes nothing. The build requires CSRF protection when `ui.enabled` is on. The dialogs load
+rows (a tampered one is the first page). Every change form is a POST form with a CSRF token; an invalid token
+answers 422 and changes nothing. The token id is per form while the host keeps per-form token ids; with the stateless
+CSRF of the Symfony 7.2+ recipe (`framework.form.csrf_protection.token_id: submit`) the check is same-origin
+instead (`Sec-Fetch-Site`, `Origin` or `Referer`, else a double-submitted token), which still refuses cross-site
+posts. Behind a reverse proxy configure the trusted proxy headers, or the origin check cannot know the site's origin. The build requires CSRF protection when `ui.enabled` is on. The dialogs load
 the same server-rendered forms; no change is possible through a GET.
 
 ## Dependency and updates
@@ -233,7 +255,7 @@ Confirm before each 0.x tag and 1.0.0 in the release PR or tag note:
 | 6 | Dependencies | `composer audit` clean (CI and before the tag) |
 | 7 | No secrets in logs | Static messages, no address / User-Agent / secret in logs or events |
 | 8 | Cryptography | HMAC-SHA256 keyed by an env secret, monthly key; SHA-256 for hashes only |
-| 9 | Permissions and exposure | No HTTP surface in 0.1; spoofed verdicts never allowlisted (tests) |
+| 9 | Permissions and exposure | Without `ui.enabled`, challenge zones or appeals: no route. Public: the verify endpoint and the appeal pages (rate-limited, signed links and tokens, proof of work); admin pages behind `AiGuardGuard`; spoofed verdicts never allowlisted (tests) |
 | 10 | Limits / DoS | Feed caps, fail-open and worker tests green |
 | 11 | AI security audit (REQ-SEC-004) | Immediate audit of the slice recorded with a passing grade, every blocking finding fixed |
 

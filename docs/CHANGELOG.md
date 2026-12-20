@@ -35,9 +35,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   allowed. New table `ai_guard_allow_entry`.
 - Per-node allowlist snapshot (`allowlist.snapshot_path`): compiled atomically (temporary file and rename, a lock
   file serialises concurrent compiles, an unchanged list is not rewritten) after every change on the node and by
-  `nowo:ai-guard:allowlist:compile`, to schedule every minute on every node. The request path reads only the file,
-  checks its stamp every `catalog.refresh_seconds` and keeps the last good snapshot when the file is broken (worker
-  mode safe, no database query).
+  `nowo:ai-guard:allowlist:compile`, to schedule every minute on every node. The file is written with mode 0640
+  whatever the umask. The request path reads only the file, checks its stamp every `catalog.refresh_seconds`, reads
+  it again at least every 60 seconds whatever the stamp (a new file can reuse an old one's inode, mtime and size) and
+  keeps the last good snapshot when the file is broken (worker mode safe, no database query).
 - Allowlist, zones and runtime settings pages: create and revoke entries, switch a zone's mode with a 7-day "would"
   preview from the daily aggregates, change runtime settings. Change forms post CSRF tokens, open in deferred
   dialogs (the same URL serves the full page without JavaScript), refuse a value changed meanwhile, need
@@ -65,9 +66,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `challenge.html.twig`, 10 locales, code `AIG_003` and the decision reference). Other requests get
   `challenge.fallback` (`log` by default, or `block`).
 - Verify endpoint `POST challenge.path` (default `/_ai-guard/challenge`, route `nowo_ai_guard_challenge` of the
-  `nowo_ai_guard` route loader, exempt from classification): rate limit per client network (`challenge.rate_limit`,
-  30 per minute in a cache pool, keyed hash of the /24 or /48), single-use proof-of-work verification, then a pass
-  cookie and a 303 to the return path, which must be a same-origin path (anything else goes to `/`).
+  `nowo_ai_guard` route loader, exempt from classification): rate limits for the whole site, counted first
+  (`challenge.rate_limit.global_per_minute`, 600), and per client network (`per_minute`, 30, keyed hash of the /24
+  or /48), in a cache pool (`cache_pool`: use a dedicated pool that drops expired items), single-use proof-of-work
+  verification, then a pass cookie and a 303 to the return path, which must be a same-origin path (anything else
+  goes to `/`).
 - Stateless pass cookie `__Host-aig_pass` (Secure, HttpOnly, SameSite=Lax, Path=/): HMAC-SHA256 under the env-only
   `challenge.secret` (required, at least 32 bytes) over the zones (up to 16 per cookie), the expiry, the key id and
   the hashes of the client's /24 or /48 and of the User-Agent, checked in constant time. Lifetime
@@ -88,16 +91,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   most `appeals.message_max`, default 1000 characters) and is always printed escaped; a contact e-mail is asked only
   with `appeals.collect_contact` (Q-AG2-6: off). Spam and abuse limits: a stateless form token signed with the
   reference and the visitor's network (one hour; a cross-site `Origin` / `Sec-Fetch-Site` is refused), the challenge
-  provider's single-use proof of work, hourly limits per network, per reference and for the site
-  (`appeals.rate_limit`, keyed hashes in a cache pool), one open appeal per reference (later submissions are merged
-  and counted), and `appeals.max_open`. The thank-you page is the same for every reference (no oracle); a status page
+  provider's single-use proof of work, hourly limits per network (checked first) and per reference and for the site
+  (counted only once the link, the form token and the proof of work are valid, so junk posts cannot use up the site
+  quota) (`appeals.rate_limit`, keyed hashes in a cache pool), one open appeal per reference (later submissions are
+  merged and counted), and `appeals.max_open`. The thank-you page is the same for every reference (no oracle); a status page
   shows the appeal sent from the visitor's own network and the admin's answer.
 - Appeal queue and review in the admin pages (instance admins, Q-AG2-9): filters, keyset pager, the rules whose
   appeals were accepted more than 20 % of the time in the last 7 days, the appeal page (decision summary, whether the
   appellant's network is the decision's, the message as escaped preformatted text) and approve / reject in the
   deferred dialog with CSRF, a required answer (at most 500 characters, shown to the appellant) and the version shown
   (a change made meanwhile is refused). Approving can create a prefix allow entry for the appellant's network
-  (source `appeal`, zone, `appeals.allow_days` capped by `allowlist.max_days`); never for a spoofed claim. Audit
+  (source `appeal`, zone, `appeals.allow_days` capped by `allowlist.max_days`); never for a spoofed claim. When the
+  appellant's network is not the decision's, "allow" starts unchecked. Audit
   actions `appeal.approve` / `appeal.reject`, `AiGuardAction` `appeals.view`, `appeal.view` and `appeal.decide`,
   events `AiAppealSubmitted` and `AiAppealResolved`.
 - New table `ai_guard_appeal` (no address: the monthly prefix hash and the allow key only). `nowo:ai-guard:purge`
@@ -107,6 +112,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   a tenant erasure also removes its allow entries, decisions and daily aggregates) and
   `nowo:ai-guard:personal-data {count|export|erase} --contact=<e-mail> | --tenant=<ref>`.
 - Runtime settings `appeals.collect_contact`, `appeals.allow_days` and `retention.appeals_days`.
+
+### Fixed
+
+- The stored vendor ranges are read again at least every 60 seconds whatever the file stamp: a new ranges file that
+  reused the inode, modification second and size of an older one could leave a worker on older ranges until the next
+  change.
 
 ## [0.1.0] - 2026-12-17
 
