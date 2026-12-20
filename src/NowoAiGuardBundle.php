@@ -6,6 +6,7 @@ namespace Nowo\AiGuardBundle;
 
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGuardZonePass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\ChallengeRequirementsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\UiRequirementsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
@@ -28,8 +29,8 @@ use function is_string;
  * block) in `observe` mode first. No database query and no network call on the request path; decisions are written
  * after the response, minimised (keyed hash of the IP prefix, no raw address).
  *
- * 0.1 ships scope 1 (AI crawlers), the policy model, the catalog sync and the decision storage; 0.2 adds the read-only
- * admin pages (`ui.enabled`), challenges and appeals follow, then browser agents (0.3), API / MCP clients (0.4) and the
+ * 0.1 ships scope 1 (AI crawlers), the policy model, the catalog sync and the decision storage; 0.2 adds the admin
+ * pages (`ui.enabled`), runtime policy and the `challenge` action (proof-of-work interstitial, opt-in per zone); appeals follow, then browser agents (0.3), API / MCP clients (0.4) and the
  * text scorer (0.5).
  *
  * @author Héctor Franco Aceituno
@@ -69,6 +70,7 @@ final class NowoAiGuardBundle extends AbstractBundle
         $container->addCompilerPass(new UiRequirementsPass());
         $container->addCompilerPass(new RuntimeSettingsPass());
         $container->addCompilerPass(new AuditSinkPass());
+        $container->addCompilerPass(new ChallengeRequirementsPass());
     }
 
     /**
@@ -95,6 +97,7 @@ final class NowoAiGuardBundle extends AbstractBundle
             $builder->prependExtensionConfig('twig', ['paths' => $paths]);
         }
         $this->prependFormProfile($builder);
+        $this->prependAltchaProfile($builder);
         if (!$builder->hasExtension('doctrine')) {
             return;
         }
@@ -155,6 +158,29 @@ final class NowoAiGuardBundle extends AbstractBundle
             'auto_help'          => false,
             'defaults'           => ['attr' => ['class' => 'nowo-ui-input'], 'row_attr' => []],
         ]]]);
+    }
+
+    /**
+     * The proof-of-work profile of the challenges (`challenge.altcha_profile`, default `ai_guard`: the difficulty of
+     * the bundle's `default` profile), unless the host declares it.
+     */
+    private function prependAltchaProfile(ContainerBuilder $builder): void
+    {
+        if (!$builder->hasExtension('nowo_altcha_type')) {
+            return;
+        }
+        $name = 'ai_guard';
+        foreach ($builder->getExtensionConfig(self::ALIAS) as $config) {
+            if (is_array($config) && is_array($config['challenge'] ?? null) && is_string($config['challenge']['altcha_profile'] ?? null)) {
+                $name = $config['challenge']['altcha_profile'];
+            }
+        }
+        foreach ($builder->getExtensionConfig('nowo_altcha_type') as $config) {
+            if (is_array($config) && is_array($config['profiles'] ?? null) && array_key_exists($name, $config['profiles'])) {
+                return;
+            }
+        }
+        $builder->prependExtensionConfig('nowo_altcha_type', ['profiles' => [$name => ['cost' => 5000, 'counter_min' => 5000, 'counter_max' => 10000, 'expires' => '+10 minutes']]]);
     }
 
     /**

@@ -64,6 +64,7 @@ use function strlen;
  *     decisions: array{store: string, sample_rate: float, event_sample_rate: float},
  *     retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int},
  *     audit: array{auditkit: bool, sink: ?string, log_level: string},
+ *     challenge: array{pass_ttl: int},
  *     runtime: array<string, RuntimeNode>,
  * }
  */
@@ -78,6 +79,7 @@ final class PolicyDefinitions
         'retention.decisions_days'     => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 365],
         'retention.aggregates_days'    => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 3650],
         'retention.allow_entries_days' => [AiGuardSettingValidator::DAYS, RuntimeSettingType::Int, 1, 365],
+        'challenge.pass_ttl'           => [AiGuardSettingValidator::SECONDS, RuntimeSettingType::Int, AiGuardSettings::MIN_PASS_TTL, AiGuardSettings::MAX_PASS_TTL],
     ];
 
     /** Allowlist commands. */
@@ -168,6 +170,7 @@ final class PolicyDefinitions
             'retention.decisions_days'     => $config['retention']['decisions_days'],
             'retention.aggregates_days'    => $config['retention']['aggregates_days'],
             'retention.allow_entries_days' => $config['retention']['allow_entries_days'],
+            'challenge.pass_ttl'           => $config['challenge']['pass_ttl'],
         ];
         $definitions = [];
         $database    = false;

@@ -65,6 +65,12 @@ final class DemoController extends AbstractController
         return $this->render('demo/dashboard.html.twig', ['verdict' => $this->verdict($request)]);
     }
 
+    #[Route('/members', name: 'members', methods: ['GET'])]
+    public function members(Request $request): Response
+    {
+        return $this->render('demo/members.html.twig', ['verdict' => $this->verdict($request)]);
+    }
+
     #[Route('/api/ping', name: 'api_ping', methods: ['GET'])]
     public function ping(): JsonResponse
     {

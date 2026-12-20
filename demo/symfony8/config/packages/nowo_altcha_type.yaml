@@ -1,0 +1,5 @@
+# Proof-of-work form bundle, used by the AI guard challenge (profile ai_guard, declared by the AI guard bundle).
+nowo_altcha_type:
+    hmac_signature: '%env(ALTCHA_HMAC_SIGNATURE)%'
+    replay_protection:
+        enabled: true   # single-use solutions (required by the AI guard challenge)

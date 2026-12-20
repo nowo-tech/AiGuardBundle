@@ -9,17 +9,19 @@ make down
 
 ## What it shows
 
-One guard, three zones (`config/packages/nowo_ai_guard.yaml`, global mode `enforce`, `/health` exempt):
+One guard, four zones (`config/packages/nowo_ai_guard.yaml`, global mode `enforce`, `/health` exempt):
 
 | Zone | Matches | Mode | Policy |
 |---|---|---|---|
 | `docs` | `^/docs(/|$)` | enforce | block a spoofed bot, block purpose `training`, block `suspected_automation` at band `high` (HTML 403 with a reference) |
 | `api` | `^/api/` | enforce | block a spoofed bot, answered as `application/problem+json` (`AIG_001`) |
 | `app` | route `app_*` | observe | rule `purpose: training -> block` with `dry_run`: logged as "would block", never refused |
+| `members` | `^/members(/|$)` | enforce | challenge (0.2): a proof of work in the browser (AltchaTypeBundle), then a pass cookie for 30 minutes; spoofed bots blocked |
 | `default` | everything else | observe | classified and logged only |
 
 Pages: `/` (zones and the verdict of the current request), `/docs/{page}` (`docs_show`), `/app/dashboard`
-(`app_dashboard`), `/api/ping` (`api_ping`, `{"ok":true}`), `/decisions` (latest 50 rows of
+(`app_dashboard`), `/members` (`members`, behind the challenge; the pass cookie is `Secure`, which browsers accept on
+`localhost` / `127.0.0.1`), `/api/ping` (`api_ping`, `{"ok":true}`), `/decisions` (latest 50 rows of
 `nowo_ai_guard_decision` and the `nowo_ai_guard_daily_stat` totals, plain DBAL), `/health` (`ok`). Pages read the verdict from the
 request attribute `_nowo_ai_guard_verdict` (class, operator, purpose, band, evidence).
 

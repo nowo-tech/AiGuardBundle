@@ -72,6 +72,7 @@
         "deptrac/deptrac": "^4.7.2",
         "friendsofphp/php-cs-fixer": "^3.95",
         "igor-php/igor-php": "^0.11 || ^0.12",
+        "nowo-tech/altcha-type-bundle": "^1.5.2",
         "nowo-tech/audit-kit-bundle": "^2.5",
         "nowo-tech/form-kit-bundle": "^2.25.3",
         "nowo-tech/phpstan-frankenphp": "^1.4",
@@ -87,6 +88,7 @@
         "symfony/messenger": "^7.4 || ^8.0",
         "symfony/phpunit-bridge": "^7.4 || ^8.0",
         "symfony/process": "^7.4 || ^8.0",
+        "symfony/rate-limiter": "^7.4 || ^8.0",
         "symfony/security-bundle": "^7.4 || ^8.0",
         "symfony/security-csrf": "^7.4 || ^8.0",
         "symfony/translation": "^7.4 || ^8.0",
@@ -94,6 +96,7 @@
         "symfony/yaml": "^7.4.12 || ^8.0.12"
     },
     "conflict": {
+        "nowo-tech/altcha-type-bundle": "<1.5.2",
         "nowo-tech/form-kit-bundle": "<2.25.3",
         "nowo-tech/ui-kit-bundle": "<2.88.1"
     },
@@ -107,7 +110,9 @@
         "symfony/form": "Required by the admin pages (ui.enabled)",
         "symfony/security-bundle": "Required by the admin pages (ui.enabled) unless security.allow_unauthenticated",
         "symfony/security-csrf": "Required by the admin pages (ui.enabled)",
-        "nowo-tech/audit-kit-bundle": "Records policy changes (allow entries, zone modes, settings) in its action log (audit.auditkit)"
+        "nowo-tech/audit-kit-bundle": "Records policy changes (allow entries, zone modes, settings) in its action log (audit.auditkit)",
+        "nowo-tech/altcha-type-bundle": "Required by the challenge action (zones.*.challenge.enabled) with the default provider: the proof-of-work widget and its single-use verification (^1.5.2)",
+        "symfony/rate-limiter": "Required by the challenge action: the verify endpoint is rate-limited per client network"
     },
     "autoload": {
         "psr-4": {

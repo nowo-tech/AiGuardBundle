@@ -5,6 +5,13 @@ ai_guard:
     detail: 'L''accès automatisé à cette ressource n''est pas autorisé.'
     help: 'Si vous êtes une personne et pensez qu''il s''agit d''une erreur, contactez le responsable du site en indiquant la référence ci-dessous.'
     reference: 'Référence :'
+  challenge:
+    title: 'Un instant, s''il vous plaît'
+    detail: 'Cette page est protégée contre les accès automatisés. Votre navigateur résout une courte énigme, puis vous continuez.'
+    submit: 'Continuer'
+    failed: 'La vérification a échoué. Veuillez réessayer.'
+    too_many: 'Trop de tentatives. Attendez une minute puis réessayez.'
+    noscript: 'La vérification nécessite JavaScript.'
   admin:
     nav:
       label: 'AI Guard'

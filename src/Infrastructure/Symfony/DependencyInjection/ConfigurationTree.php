@@ -11,11 +11,14 @@ use Nowo\AiGuardBundle\Domain\Model\Band;
 use Nowo\AiGuardBundle\Domain\Model\Mode;
 use Nowo\AiGuardBundle\Domain\Model\Purpose;
 use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
+use Nowo\AiGuardBundle\Domain\Policy\ZoneChallenge;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
 use Psr\Log\LogLevel;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 
+use function array_key_exists;
+use function array_keys;
 use function array_map;
 use function implode;
 use function in_array;
@@ -26,13 +29,23 @@ use function sprintf;
 
 /**
  * The strict configuration tree of `nowo_ai_guard` (contract sections 10, 13, 15, 17; REQ-SF-006). Unknown keys fail
- * the build; actions planned for later versions (`challenge` 0.2, `throttle` / `flag` 0.4) are refused with a clear
- * message. Patterns are compiled when the services are registered ({@see PolicyFactory}).
+ * the build; actions planned for later versions (`throttle` / `flag` 0.4) are refused with a clear message. The
+ * `challenge` action (0.2) needs the zone to opt in (`challenge.enabled`, Q-AG2-1) and a signing secret. Patterns are
+ * compiled when the services are registered ({@see PolicyFactory}).
  */
 final class ConfigurationTree
 {
     /** Actions refused in this version, with the version that adds them. */
-    public const LATER_ACTIONS = ['challenge' => '0.2', 'throttle' => '0.4', 'flag' => '0.4'];
+    public const LATER_ACTIONS = ['throttle' => '0.4', 'flag' => '0.4'];
+
+    /** Default path of the challenge verify endpoint. */
+    public const CHALLENGE_PATH = '/_ai-guard/challenge';
+
+    /** `challenge.provider` value of the proof-of-work form bundle (AltchaTypeBundle). */
+    public const ALTCHA = 'altcha';
+
+    /** Key ids of the challenge signing keys. */
+    private const KEY_ID = '/^[A-Za-z0-9_-]{1,32}$/D';
 
     /** `security.access_checker` value of the demo checker. */
     public const ALLOW_ALL = 'allow_all';
@@ -48,6 +61,7 @@ final class ConfigurationTree
         'decisions_days'     => ['retention.decisions_days', 'ai_guard.retention.decisions_days'],
         'aggregates_days'    => ['retention.aggregates_days', 'ai_guard.retention.aggregates_days'],
         'allow_entries_days' => ['retention.allow_entries_days', 'ai_guard.retention.allow_entries_days'],
+        'pass_ttl'           => ['challenge.pass_ttl', 'ai_guard.challenge.pass_ttl'],
     ];
 
     /** Release of the identity stage (`authenticated` conditions, `allow_evidence_block`). */
@@ -73,6 +87,7 @@ final class ConfigurationTree
         self::catalog($children);
         self::storage($children);
         self::ui($children);
+        self::challenge($children);
         $children
             ->arrayNode('audit')
                 ->info('Audit trail of policy changes (0.2 S2).')
@@ -97,7 +112,30 @@ final class ConfigurationTree
             ->validate()
                 ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['allowlist'] ?? null) && ($config['allowlist']['database'] ?? false) === true && is_array($config['decisions'] ?? null) && ($config['decisions']['store'] ?? null) === 'none')
                 ->thenInvalid('nowo_ai_guard.allowlist.database: database allow entries need decisions.store: dbal (the bundle\'s tables).')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (mixed $config): bool => is_array($config) && self::challengeZones($config) !== [] && (!is_array($config['challenge'] ?? null) || !is_string($config['challenge']['secret'] ?? null) || $config['challenge']['secret'] === ''))
+                ->thenInvalid('nowo_ai_guard.challenge.secret: a zone enables challenge, so set challenge.secret (env-only, at least 32 random bytes) to sign the passes.')
             ->end();
+    }
+
+    /**
+     * The ids of the zones that opted in to challenges.
+     *
+     * @param array<mixed> $config the processed configuration
+     *
+     * @return list<string>
+     */
+    public static function challengeZones(array $config): array
+    {
+        $zones = [];
+        foreach (is_array($config['zones'] ?? null) ? $config['zones'] : [] as $id => $zone) {
+            if (is_array($zone) && is_array($zone['challenge'] ?? null) && ($zone['challenge']['enabled'] ?? false) === true) {
+                $zones[] = (string) $id;
+            }
+        }
+
+        return $zones;
     }
 
     /**
@@ -123,6 +161,14 @@ final class ConfigurationTree
                     ->thenInvalid('nowo_ai_guard.zones: zone ids are lowercase letters, digits and underscores (max 64).')
                 ->end()
                 ->arrayPrototype()
+                    ->validate()
+                        ->ifTrue(static fn (mixed $zone): bool => is_array($zone) && self::usesChallenge($zone) && (!is_array($zone['challenge'] ?? null) || ($zone['challenge']['enabled'] ?? false) !== true))
+                        ->thenInvalid('nowo_ai_guard.zones: the challenge action (in default_action, rules, tenant_overridable or evidence_action) needs challenge.enabled: true on the zone (opt-in per zone).')
+                    ->end()
+                    ->validate()
+                        ->ifTrue(static fn (mixed $zone): bool => is_array($zone) && self::challengesVerified($zone))
+                        ->thenInvalid('nowo_ai_guard.zones: verified bots and agents are never challenged; use allow, log or block in a rule that matches verified classes.')
+                    ->end()
                     ->children()
                         ->arrayNode('match')
                             ->addDefaultsIfNotSet()
@@ -147,9 +193,22 @@ final class ConfigurationTree
                             ->end()
                         ->end()
                         ->arrayNode('tenant_overridable')
-                            ->info('Actions a tenant override may choose.')
+                            ->info('Actions a tenant override may choose (challenge only with challenge.enabled).')
                             ->enumPrototype()->values(Action::SUPPORTED)->end()
-                            ->defaultValue(Action::SUPPORTED)
+                            ->defaultValue(Action::BASIC)
+                        ->end()
+                        ->arrayNode('challenge')
+                            ->info('0.2: the proof-of-work interstitial for the challenge action (opt-in per zone, Q-AG2-1).')
+                            ->canBeEnabled()
+                            ->children()
+                                ->enumNode('fallback')->info('What a request that cannot show the interstitial gets (not a GET / HEAD preferring HTML).')->values(['log', 'block'])->defaultValue('log')->end()
+                                ->enumNode('status')->info('Status of the interstitial: 403 (policy, Q-AG2-12) or 429.')->values(ZoneChallenge::STATUSES)->defaultValue(403)->end()
+                            ->end()
+                        ->end()
+                        ->enumNode('evidence_action')
+                            ->info('What an evidence-only verdict a rule would block becomes: log, or challenge (null: challenge when challenge.enabled, else log).')
+                            ->values(['log', 'challenge'])
+                            ->defaultNull()
                         ->end()
                         ->arrayNode('scoring')
                             ->addDefaultsIfNotSet()
@@ -172,12 +231,12 @@ final class ConfigurationTree
                                         ->validate()
                                             ->ifTrue(static fn (mixed $action): bool => is_string($action) && isset(self::LATER_ACTIONS[$action]))
                                             ->then(static function (string $action): never {
-                                                throw new InvalidArgumentException(sprintf('The action "%s" is available from AiGuardBundle %s; use allow, log or block.', $action, self::LATER_ACTIONS[$action]));
+                                                throw new InvalidArgumentException(sprintf('The action "%s" is available from AiGuardBundle %s; use allow, log, challenge or block.', $action, self::LATER_ACTIONS[$action]));
                                             })
                                         ->end()
                                         ->validate()
                                             ->ifNotInArray(Action::SUPPORTED)
-                                            ->thenInvalid('Unknown action %s; use allow, log or block.')
+                                            ->thenInvalid('Unknown action %s; use allow, log, challenge or block.')
                                         ->end()
                                     ->end()
                                     ->booleanNode('dry_run')->info('Log what the rule would do.')->defaultFalse()->end()
@@ -367,6 +426,107 @@ final class ConfigurationTree
                     ->booleanNode('allow_unauthenticated')->info('Demos only: pages without a signed-in user (actor "anonymous", no roles).')->defaultFalse()->end()
                 ->end()
             ->end();
+    }
+
+    /**
+     * `challenge` (0.2 S3): provider, signing keys, pass lifetime, verify endpoint and its rate limit.
+     */
+    private static function challenge(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('challenge')
+                ->info('0.2: the challenge action. Zones opt in with zones.<id>.challenge.enabled.')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('provider')->info('altcha (the proof-of-work form bundle, AltchaTypeBundle) or the service id of a ChallengeProviderInterface.')->cannotBeEmpty()->defaultValue(self::ALTCHA)->end()
+                    ->scalarNode('altcha_profile')->info('Profile of the proof-of-work form bundle (declared by this bundle when the host has none).')->cannotBeEmpty()->defaultValue('ai_guard')->end()
+                    ->integerNode('pass_ttl')->info('Lifetime of a pass in seconds. Runtime setting.')->min(60)->max(86400)->defaultValue(1800)->end()
+                    ->scalarNode('secret')->info('Env-only. Signs the passes (at least 32 bytes); required when a zone enables challenge.')->defaultNull()->end()
+                    ->scalarNode('key_id')
+                        ->info('Id of the current signing key (written in every pass).')
+                        ->defaultValue('k1')
+                        ->validate()->ifTrue(static fn (mixed $id): bool => !is_string($id) || preg_match(self::KEY_ID, $id) !== 1)->thenInvalid('nowo_ai_guard.challenge.key_id: letters, digits, "_" or "-" (max 32), got %s.')->end()
+                    ->end()
+                    ->arrayNode('previous')
+                        ->info('Env-only. Key id => secret of previous keys: their passes stay valid (never issued) during a rotation.')
+                        ->useAttributeAsKey('key_id')
+                        ->normalizeKeys(false)
+                        ->scalarPrototype()->cannotBeEmpty()->end()
+                        ->defaultValue([])
+                        ->validate()
+                            ->ifTrue(static function (array $keys): bool {
+                                foreach (array_keys($keys) as $id) {
+                                    if (preg_match(self::KEY_ID, (string) $id) !== 1) {
+                                        return true;
+                                    }
+                                }
+
+                                return false;
+                            })
+                            ->thenInvalid('nowo_ai_guard.challenge.previous: key ids are letters, digits, "_" or "-" (max 32).')
+                        ->end()
+                    ->end()
+                    ->scalarNode('path')
+                        ->info('Path of the verify endpoint (POST; exempt from classification).')
+                        ->defaultValue(self::CHALLENGE_PATH)
+                        ->validate()->ifTrue(static fn (mixed $path): bool => !is_string($path) || preg_match('#^(/[A-Za-z0-9._~-]+)+$#D', $path) !== 1)->thenInvalid('nowo_ai_guard.challenge.path: a path such as /_ai-guard/challenge, got %s.')->end()
+                    ->end()
+                    ->arrayNode('rate_limit')
+                        ->info('Verify attempts per minute and client network (/24 or /48), counted in a cache pool.')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->integerNode('per_minute')->min(1)->max(1000)->defaultValue(30)->end()
+                            ->scalarNode('cache_pool')->info('PSR-6 pool of the counters (shared by every node in production).')->cannotBeEmpty()->defaultValue('cache.app')->end()
+                        ->end()
+                    ->end()
+                ->end()
+                ->validate()
+                    ->ifTrue(static fn (mixed $challenge): bool => is_array($challenge) && is_array($challenge['previous'] ?? null) && is_string($challenge['key_id'] ?? null) && array_key_exists($challenge['key_id'], $challenge['previous']))
+                    ->thenInvalid('nowo_ai_guard.challenge.previous: the current key_id cannot also be a previous key.')
+                ->end()
+            ->end();
+    }
+
+    /**
+     * Whether a zone configuration uses the challenge action anywhere.
+     *
+     * @param array<mixed> $zone
+     */
+    private static function usesChallenge(array $zone): bool
+    {
+        $challenge = Action::Challenge->value;
+        if (($zone['default_action'] ?? null) === $challenge || ($zone['evidence_action'] ?? null) === $challenge || in_array($challenge, is_array($zone['tenant_overridable'] ?? null) ? $zone['tenant_overridable'] : [], true)) {
+            return true;
+        }
+        foreach (is_array($zone['rules'] ?? null) ? $zone['rules'] : [] as $rule) {
+            if (is_array($rule) && ($rule['action'] ?? null) === $challenge) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a challenge rule of a zone matches only verified classes (`verified: true`, or a class list of verified
+     * classes).
+     *
+     * @param array<mixed> $zone
+     */
+    private static function challengesVerified(array $zone): bool
+    {
+        $verified = [VerdictClass::VerifiedBot->value, VerdictClass::VerifiedAgent->value];
+        foreach (is_array($zone['rules'] ?? null) ? $zone['rules'] : [] as $rule) {
+            if (!is_array($rule) || ($rule['action'] ?? null) !== Action::Challenge->value || !is_array($rule['when'] ?? null)) {
+                continue;
+            }
+            $classes = is_array($rule['when']['class'] ?? null) ? $rule['when']['class'] : [];
+            if (($rule['when']['verified'] ?? null) === true || ($classes !== [] && self::within($classes, $verified))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -15,10 +15,11 @@
 - [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
 - [Host ports](#host-ports)
 - [Admin pages](#admin-pages)
+- [Challenge](#challenge)
 
 The tree is strict: an unknown key, an unknown class, purpose or band, an invalid pattern or a zone id outside
-`[a-z0-9_]{1,64}` fails the container build. The actions `challenge`, `throttle` and `flag` are refused with a
-message naming the release that brings them.
+`[a-z0-9_]{1,64}` fails the container build. The actions `throttle` and `flag` are refused with a message naming the
+release that brings them; `challenge` needs the zone to opt in (see [Challenge](#challenge)).
 
 ## Full reference
 
@@ -87,7 +88,18 @@ nowo_ai_guard:
         log_level: notice         # level of the default log sink (ai_guard channel)
     runtime:                      # nowo-tech/runtime-setting-contract, one entry per runtime setting
         mode: { source: env, key: ai_guard.mode, on_error: fallback }
-        # zone_modes, sample_rate, event_sample_rate, decisions_days, aggregates_days, allow_entries_days: same shape
+        # zone_modes, sample_rate, event_sample_rate, decisions_days, aggregates_days, allow_entries_days, pass_ttl
+    challenge:                    # 0.2: the challenge action; zones opt in with zones.<id>.challenge
+        provider: altcha          # altcha (AltchaTypeBundle) | service id: ChallengeProviderInterface
+        altcha_profile: ai_guard  # proof-of-work profile (declared by the bundle when the host has none)
+        pass_ttl: 1800            # seconds, 60..86400 (runtime setting)
+        secret: ~                 # env-only; signs the passes; required when a zone enables challenge; >= 32 bytes
+        key_id: k1                # id of the current key, written in every pass
+        previous: {}              # env-only; key id => secret of previous keys (accepted, never issued)
+        path: /_ai-guard/challenge   # verify endpoint (POST, exempt from classification)
+        rate_limit:
+            per_minute: 30        # verify attempts per minute and client /24 or /48
+            cache_pool: cache.app # counters (shared by every node in production)
 ```
 
 ## Modes
@@ -115,8 +127,13 @@ zones:
         response: auto               # auto (JSON when the client prefers it) | html | json
         fail_closed: false           # env-only: block when classification fails (enforce only)
         allow_evidence_block: false  # only false in 0.1 (true is refused until the identity stage, 0.4)
-        tenant_overridable: [allow, log, block]
+        tenant_overridable: [allow, log, block]   # challenge too, once the zone opted in
         scoring: { prior: 0.05, medium_at: 0.5, high_at: 0.85 }
+        challenge:                   # 0.2: opt-in per zone (enabled: false by default)
+            enabled: false
+            fallback: log            # log | block: requests that cannot show the interstitial
+            status: 403              # 403 | 429
+        evidence_action: ~           # log | challenge; null: challenge when challenge.enabled, else log
         rules: []
     default:                         # optional: requests no zone matched (off when not declared)
         mode: observe
@@ -274,3 +291,25 @@ refused when the value changed since the form was shown, and are checked again w
 open in deferred dialogs (UiKit remote form dialog); the same URLs serve full pages without JavaScript. Every change is
 recorded with its actor: see [the audit trail](USAGE.md#audit-trail).
 
+## Challenge
+
+A zone opts in with `challenge.enabled: true` (Q-AG2-1); `challenge.secret` is then required. In that zone:
+
+- `challenge` is valid in `rules`, `default_action` and `tenant_overridable` (anywhere else it fails the build);
+- an evidence-only verdict that a rule would block becomes a challenge (`evidence_action`, `log` to keep 0.1);
+- a rule with `action: challenge` that only matches verified classes (`verified: true`, or only `verified_bot` /
+  `verified_agent`) fails the build: verified operators are never challenged.
+
+At run time, only in `enforce` (`observe` records `would_action: challenge`): a request with a valid pass for the zone
+is allowed (`challenge_passed`); a `GET` or `HEAD` that answers HTML (`response: html`, or `auto` when the client does
+not prefer JSON) gets the interstitial; anything else gets `challenge.fallback`. A verified bot is logged
+(`verified_no_challenge`), a spoofed claim blocked (`challenge_refused`).
+
+The pass is bound to the client's /24 or /48 network, the User-Agent and the zones, and lasts `challenge.pass_ttl`
+(Q-AG2-5). To rotate the key, deploy the new secret under a new `key_id` and move the old one to `previous`; remove it
+once `pass_ttl` has passed.
+
+With `provider: altcha` the build also needs the proof-of-work form bundle (Q-AG2-2), its replay protection
+(`nowo_altcha_type.replay_protection.enabled`, the default) and `symfony/asset`; `symfony/rate-limiter` is needed with
+any provider. Use a shared cache pool and `symfony/lock` for the proof-of-work bundle on several nodes
+(`replay_protection.require_lock: true`), so a solution cannot be used twice on two nodes.

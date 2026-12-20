@@ -5,6 +5,13 @@ ai_guard:
     detail: 'No es permet l''accés automatitzat a aquest recurs.'
     help: 'Si ets una persona i creus que és un error, contacta amb el responsable del lloc i indica la referència següent.'
     reference: 'Referència:'
+  challenge:
+    title: 'Un moment, si us plau'
+    detail: 'Aquesta pàgina està protegida contra accessos automatitzats. El teu navegador resol un petit repte i després continues.'
+    submit: 'Continua'
+    failed: 'La comprovació no ha funcionat. Torna-ho a provar.'
+    too_many: 'Massa intents. Espera un minut i torna-ho a provar.'
+    noscript: 'La comprovació necessita JavaScript.'
   admin:
     nav:
       label: 'AI Guard'

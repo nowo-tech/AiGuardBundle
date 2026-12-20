@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Infrastructure\Symfony\Routing;
 
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\AdminController;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\ChallengeController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\PolicyController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
@@ -13,8 +14,9 @@ use Symfony\Component\Routing\RouteCollection;
 /**
  * The routes of the admin pages under `ui.path_prefix` (default `/admin/ai-guard`): overview, decisions, decision,
  * catalog (0.2 S1); zones, zone, zone mode, settings, setting, and with `allowlist.database` the allowlist, new entry
- * and revoke (0.2 S2). The change routes answer GET (the form page, or its fragment for the deferred dialog) and POST. Import it with `resource: . type: nowo_ai_guard` (docs/INSTALLATION.md); nothing is registered while
- * `ui.enabled` is false.
+ * and revoke (0.2 S2); the public challenge verify endpoint when a zone opted in to challenges (0.2 S3, also with
+ * the pages off). The change routes answer GET (the form page, or its fragment for the deferred dialog) and POST. Import it with `resource: . type: nowo_ai_guard` (docs/INSTALLATION.md); nothing is registered while
+ * `ui.enabled` is false and no zone opted in to challenges.
  */
 final class AiGuardRouteLoader extends Loader
 {
@@ -57,14 +59,18 @@ final class AiGuardRouteLoader extends Loader
     /** `GET|POST {prefix}/settings/{key}`. */
     public const SETTING_EDIT = 'nowo_ai_guard_setting_edit';
 
+    /** `POST challenge.path` (0.2 S3, public, when a zone opted in to challenges). */
+    public const CHALLENGE = 'nowo_ai_guard_challenge';
+
     /** Requirement of record ids. */
     private const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
     /**
      * @param string|null $prefix the path prefix, null when the pages are off
      * @param bool $allowlist whether the allowlist routes exist (`allowlist.database`)
+     * @param string|null $challenge the verify path, null when no zone opted in to challenges
      */
-    public function __construct(private readonly ?string $prefix = null, ?string $env = null, private readonly bool $allowlist = false)
+    public function __construct(private readonly ?string $prefix = null, ?string $env = null, private readonly bool $allowlist = false, private readonly ?string $challenge = null)
     {
         parent::__construct($env);
     }
@@ -75,6 +81,9 @@ final class AiGuardRouteLoader extends Loader
     public function load(mixed $resource, ?string $type = null): RouteCollection
     {
         $routes = new RouteCollection();
+        if ($this->challenge !== null) {
+            $routes->add(self::CHALLENGE, new Route($this->challenge, ['_controller' => ChallengeController::class . '::verify'], [], [], '', [], ['POST']));
+        }
         if ($this->prefix === null) {
             return $routes;
         }

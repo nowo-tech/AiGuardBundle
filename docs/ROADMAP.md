@@ -24,7 +24,8 @@ events; tenant and settings ports; console.
 
 - Admin pages (UiKit / FormKit, house access pattern): traffic overview from the aggregates, decision search by
   reference, catalog status, zone modes and runtime settings.
-- `challenge` action (proof of work / interstitial) as the default for evidence-only verdicts instead of `log`.
+- `challenge` action (proof of work / interstitial), opt-in per zone; in a zone that opted in it is the default for
+  evidence-only verdicts instead of `log` (built: 0.2 S3).
 - Appeals: a form on the 403 page carrying the decision reference.
 - Reverse-DNS verification for operators that publish no ranges (in the sync, never on the request path).
 - More range feed formats.

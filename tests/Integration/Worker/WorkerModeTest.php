@@ -10,13 +10,17 @@ use Nowo\AiGuardBundle\Domain\Allow\AllowSnapshotEntry;
 use Nowo\AiGuardBundle\Domain\Catalog\IpRangeSet;
 use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
 use Nowo\AiGuardBundle\Domain\Catalog\SourceRanges;
+use Nowo\AiGuardBundle\Domain\Challenge\ChallengeContext;
 use Nowo\AiGuardBundle\Domain\Model\ActorRef;
 use Nowo\AiGuardBundle\Infrastructure\Allowlist\AllowSnapshotFile;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\ChallengeResponseFactory;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
+use Nowo\AiGuardBundle\Tests\Support\AltchaSolver;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 use function gc_collect_cycles;
 use function memory_get_usage;
@@ -27,7 +31,8 @@ use function sprintf;
  * requests of two tenants with different overrides and of no tenant, the vendor ranges are swapped mid-run, every
  * answer matches its own request, nothing is left on a request after `kernel.terminate`, and memory stays flat. 0.2
  * S2: database allow entries created, revoked and compiled by another node reach the same booted kernel after the
- * refresh time, with no stale snapshot kept across requests.
+ * refresh time, with no stale snapshot kept across requests. 0.2 S3: two visitors with different networks, browsers
+ * and pass cookies in one kernel; a pass never helps another visitor.
  */
 final class WorkerModeTest extends KernelTestCase
 {
@@ -141,6 +146,56 @@ final class WorkerModeTest extends KernelTestCase
         $growth = memory_get_usage() - $baseline;
         self::assertLessThan(2 * 1024 * 1024, $growth, sprintf('memory grew by %d bytes', $growth));
         self::assertSame($blocked, $this->rows('ai_guard_decision', "action = 'block'"));
+    }
+
+    #[Test]
+    public function passesNeverLeakBetweenVisitorsOfOneWorker(): void
+    {
+        $this->boot([], ['challenge' => true, 'no_debug' => true]);
+        $kernel = $this->kernel;
+        self::assertNotNull($kernel);
+        $send = static function (string $method, string $uri, string $ip, string $ua, array $cookies = [], array $post = []) use ($kernel): Response {
+            $request  = Request::create('http://www.example.com' . $uri, $method, $post, $cookies, [], ['REMOTE_ADDR' => $ip, 'HTTP_USER_AGENT' => $ua]);
+            $response = $kernel->handle($request);
+            $kernel->terminate($request, $response);
+            self::assertFalse($request->attributes->has('_nowo_ai_guard_pending'));
+
+            return $response;
+        };
+        $passOf = static function (Response $response): string {
+            foreach ($response->headers->getCookies() as $cookie) {
+                if ($cookie->getName() === ChallengeResponseFactory::PASS_COOKIE) {
+                    return (string) $cookie->getValue();
+                }
+            }
+            self::fail('no pass');
+        };
+        $alice     = ['192.0.2.5', 'Mozilla/5.0 Firefox/140.0'];
+        $bob       = ['203.0.113.9', 'Mozilla/5.0 Chrome/140.0'];
+        $alicePass = $passOf($send('POST', '/_ai-guard/challenge', ...[...$alice, [], ['zone' => 'kb', 'return' => '/kb/page', ChallengeContext::FIELD => AltchaSolver::payload()]]));
+        $bobPass   = null;
+        $baseline  = 0;
+        for ($i = 0; $i < 1500; ++$i) {
+            if ($i === 100) {
+                gc_collect_cycles();
+                $baseline = memory_get_usage();
+            }
+            if ($i === 750) {
+                $bobPass = $passOf($send('POST', '/_ai-guard/challenge', ...[...$bob, [], ['zone' => 'kb', 'return' => '/kb/page', ChallengeContext::FIELD => AltchaSolver::payload()]]));
+            }
+            [$who, $cookie, $expected] = match ($i % 4) {
+                0       => [$alice, $alicePass, 200],
+                1       => [$bob, $alicePass, 403],
+                2       => [$bob, $bobPass, $bobPass === null ? 403 : 200],
+                default => [$alice, null, 403],
+            };
+            $response = $send('GET', '/kb/page', $who[0], $who[1], $cookie === null ? [] : [ChallengeResponseFactory::PASS_COOKIE => $cookie]);
+            self::assertSame($expected, $response->getStatusCode(), sprintf('iteration %d', $i));
+        }
+        gc_collect_cycles();
+        $growth = memory_get_usage() - $baseline;
+        self::assertLessThan(2 * 1024 * 1024, $growth, sprintf('memory grew by %d bytes', $growth));
+        self::assertSame(375 + 188, $this->rows('ai_guard_decision', "reason_code = 'challenge_passed'"));
     }
 
     /**

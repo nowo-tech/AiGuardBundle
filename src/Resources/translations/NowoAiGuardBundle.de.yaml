@@ -5,6 +5,13 @@ ai_guard:
     detail: 'Automatisierter Zugriff auf diese Ressource ist nicht erlaubt.'
     help: 'Wenn Sie ein Mensch sind und dies für einen Fehler halten, wenden Sie sich unter Angabe der folgenden Referenz an den Betreiber der Website.'
     reference: 'Referenz:'
+  challenge:
+    title: 'Einen Moment, bitte'
+    detail: 'Diese Seite ist vor automatisierten Zugriffen geschützt. Ihr Browser löst eine kurze Aufgabe, danach geht es weiter.'
+    submit: 'Weiter'
+    failed: 'Die Prüfung ist fehlgeschlagen. Bitte versuchen Sie es erneut.'
+    too_many: 'Zu viele Versuche. Bitte warten Sie eine Minute und versuchen Sie es erneut.'
+    noscript: 'Die Prüfung benötigt JavaScript.'
   admin:
     nav:
       label: 'AI Guard'

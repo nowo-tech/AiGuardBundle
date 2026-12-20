@@ -55,6 +55,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   a failing settings provider purges with the configured retention.
 - Commands `nowo:ai-guard:allowlist:compile`, `allowlist:list`, `allowlist:add` and `allowlist:revoke` (actor
   `cli:<user>`).
+- `challenge` action (proof-of-work interstitial), opt-in per zone with `zones.<id>.challenge.enabled` (false by
+  default, nothing changes on upgrade). Valid in rules, `default_action` and `tenant_overridable` of a zone that
+  opted in; anywhere else it fails the build. In such a zone an evidence-only verdict that a rule would block becomes
+  a challenge (`evidence_action`, default `challenge` there, `log` elsewhere). Only in `enforce`: `observe` records
+  `would_action: challenge`.
+- Interstitial for `GET` / `HEAD` requests that answer HTML (status `zones.<id>.challenge.status`, 403 by default;
+  `Cache-Control: no-store, private`, `Vary: Cookie`, `X-Robots-Tag: noindex`; overridable Twig template
+  `challenge.html.twig`, 10 locales, code `AIG_003` and the decision reference). Other requests get
+  `challenge.fallback` (`log` by default, or `block`).
+- Verify endpoint `POST challenge.path` (default `/_ai-guard/challenge`, route `nowo_ai_guard_challenge` of the
+  `nowo_ai_guard` route loader, exempt from classification): rate limit per client network (`challenge.rate_limit`,
+  30 per minute in a cache pool, keyed hash of the /24 or /48), single-use proof-of-work verification, then a pass
+  cookie and a 303 to the return path, which must be a same-origin path (anything else goes to `/`).
+- Stateless pass cookie `__Host-aig_pass` (Secure, HttpOnly, SameSite=Lax, Path=/): HMAC-SHA256 under the env-only
+  `challenge.secret` (required, at least 32 bytes) over the zones (up to 16 per cookie), the expiry, the key id and
+  the hashes of the client's /24 or /48 and of the User-Agent, checked in constant time. Lifetime
+  `challenge.pass_ttl` (1800 s, runtime setting `challenge.pass_ttl`, 60 to 86400). Key rotation with `key_id` and
+  `previous` (previous keys are accepted, never issued). No database on the request path.
+- A pass turns only `challenge` into `allow` (reason `challenge_passed`); it never changes a block. Verified bots and
+  agents are never challenged (a challenge becomes `log`, reason `verified_no_challenge`; a challenge rule that only
+  matches verified classes fails the build); a spoofed claim asked for a challenge is blocked (`challenge_refused`).
+- Default provider: the proof-of-work form bundle (AltchaTypeBundle `^1.5.2`, profile `challenge.altcha_profile`,
+  default `ai_guard`, declared by the bundle when the host has none). A zone that enables challenge without it (and
+  without a host `challenge.provider`), without its replay protection, without `symfony/asset` or without
+  `symfony/rate-limiter` fails the build. Ports `ChallengeProviderInterface` and `PassTokenCodecInterface`.
+- Events `AiChallengeIssued` (every interstitial, ids and codes) and `AiChallengePassed` (zone and expiry).
 
 ## [0.1.0] - 2026-12-17
 

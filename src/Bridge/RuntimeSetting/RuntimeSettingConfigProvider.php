@@ -50,6 +50,7 @@ final readonly class RuntimeSettingConfigProvider implements AiGuardConfigProvid
             $this->int('retention.decisions_days') ?? $c->decisionsRetentionDays,
             $this->int('retention.aggregates_days') ?? $c->aggregatesRetentionDays,
             $this->int('retention.allow_entries_days') ?? $c->allowEntriesRetentionDays,
+            $this->int('challenge.pass_ttl') ?? $c->challengePassTtl,
         );
     }
 

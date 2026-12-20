@@ -13,6 +13,7 @@
 - [Events](#events)
 - [Decisions through Messenger](#decisions-through-messenger)
 - [Blocked page](#blocked-page)
+- [Challenge page](#challenge-page)
 - [Console](#console)
 - [Reading the stored data](#reading-the-stored-data)
 - [Admin pages](#admin-pages)
@@ -27,8 +28,10 @@
 3. The tenant is resolved through `tenant_resolver` (none by default) and its override read through
    `tenant_policy_provider`.
 4. The request is classified against the in-memory catalog snapshot (see [DETECTION.md](DETECTION.md)).
-5. The policy decides `allow`, `log` or `block` and the would-be action.
-6. A blocked request gets the 403 response at once; every request keeps the verdict and decision in its attributes.
+5. The policy decides `allow`, `log`, `challenge` or `block` and the would-be action; a challenge with a valid pass
+   for the zone becomes `allow`.
+6. A blocked request gets the 403 response at once, a challenged one the interstitial; every request keeps the
+   verdict and decision in its attributes.
 7. `kernel.terminate`: the decision record is written (or dispatched to Messenger) and removed from the request.
 
 The guard never throws into the request: a failure allows the request and logs an error, except in an enforcing zone
@@ -169,6 +172,8 @@ authorization).
 | `AiPolicyEnforced` | the action or the would-be action interrupts (`block`) | decision id, zone, mode, action, would-be action, reason code, rule reference |
 | `AiCatalogUpdated` | after a sync or import that accepted ranges | catalog version, updated and failed sources |
 | `AiCatalogSyncFailed` | per failed source | source URL, error code |
+| `AiChallengeIssued` | the interstitial is shown | decision id, zone, class, reason code, rule reference |
+| `AiChallengePassed` | a solved challenge issued a pass | zone, expiry |
 | `AiPolicyChanged` | after an allow entry, zone mode or setting change was saved | action, subject, actor, tenant, before / after codes |
 
 Events carry ids and codes only: no address, no User-Agent. `nowo:ai-guard:classify` dispatches none.
@@ -195,6 +200,19 @@ The message is dispatched on `kernel.terminate` of its own request, and handled 
 locales (domain `NowoAiGuardBundle`). Without Twig a minimal page is served. JSON zones (or clients preferring JSON
 with `response: auto`) get `application/problem+json` with `code` `AIG_001` (policy) or `AIG_002` (fail-closed) and
 the `reference` of the decision, which support staff can find in `nowo_ai_guard_decision`.
+
+## Challenge page
+
+`@NowoAiGuardBundle/challenge.html.twig` (override it like the blocked page; variables `form`, `widget`, `error`,
+`code`, `reference`), status `zones.<id>.challenge.status` (403 by default), `no-store, private`. The form posts to
+`challenge.path` with the zone, the return path and the solution; the widget is the proof-of-work bundle's
+(`<altcha-widget>` with its script; the CSP nonce of the `csp_nonce` request attribute is added). After a solved
+challenge the visitor gets the pass cookie and a 303 back to the page; a failed one shows the page again with an
+error. Without Twig or forms a minimal page is served.
+
+A host provider (`challenge.provider: <service id>`) implements `ChallengeProviderInterface`: `render()` returns the
+widget markup with a hidden input named `ChallengeContext::$field`, `verify()` checks the posted solution and must
+refuse a reused one.
 
 ## Console
 

@@ -104,6 +104,11 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\AuditKitBundle\\'
+    # The proof-of-work form bundle (0.2 S3: the default challenge provider, optional dependency).
+    - name: Altcha
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AltchaTypeBundle\\'
   ruleset:
     Domain:
       - Psr
@@ -139,6 +144,7 @@ deptrac:
       - Symfony
       - RuntimeSettingContract
       - AuditKit
+      - Altcha
     DependencyInjection:
       - Domain
       - Application
@@ -157,5 +163,6 @@ deptrac:
       - UiKit
       - FormKit
       - RuntimeSettingContract
+      - Altcha
   # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
   skip_violations: {}

@@ -124,7 +124,10 @@ final class AllowDomainTest extends TestCase
     public function settingsTextFormsCoverEveryDeclaredKey(): void
     {
         $values = (new AiGuardSettings(Mode::Enforce, ['kb' => Mode::Observe, 'api' => Mode::Off], 0.5, 1.0, 30, 400, 400))->values();
-        self::assertSame(['mode', 'zone_modes', 'decisions.sample_rate', 'decisions.event_sample_rate', 'retention.decisions_days', 'retention.aggregates_days', 'retention.allow_entries_days'], array_keys($values));
+        self::assertSame(['mode', 'zone_modes', 'decisions.sample_rate', 'decisions.event_sample_rate', 'retention.decisions_days', 'retention.aggregates_days', 'retention.allow_entries_days', 'challenge.pass_ttl'], array_keys($values));
+        self::assertSame('1800', $values['challenge.pass_ttl']);
+        self::assertSame('60', (new AiGuardSettings(challengePassTtl: 1))->values()['challenge.pass_ttl'], 'clamped');
+        self::assertSame(86400, (new AiGuardSettings(challengePassTtl: 999999))->challengePassTtl);
         self::assertSame('{"api":"off","kb":"observe"}', $values['zone_modes']);
         self::assertSame('0.5', $values['decisions.sample_rate']);
         self::assertSame('1', $values['decisions.event_sample_rate']);

@@ -5,6 +5,13 @@ ai_guard:
     detail: 'Ez da baimentzen baliabide honetara sarbide automatizatua.'
     help: 'Pertsona bat bazara eta akats bat dela uste baduzu, jarri harremanetan gunearen arduradunarekin eta adierazi beheko erreferentzia.'
     reference: 'Erreferentzia:'
+  challenge:
+    title: 'Itxaron une batez'
+    detail: 'Orri hau sarbide automatizatuetatik babestuta dago. Zure nabigatzaileak erronka txiki bat ebazten du, eta gero jarraituko duzu.'
+    submit: 'Jarraitu'
+    failed: 'Egiaztapenak ez du funtzionatu. Saiatu berriro.'
+    too_many: 'Saiakera gehiegi. Itxaron minutu bat eta saiatu berriro.'
+    noscript: 'Egiaztapenak JavaScript behar du.'
   admin:
     nav:
       label: 'AI Guard'

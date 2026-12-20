@@ -7,6 +7,7 @@
   - [Admin pages](#admin-pages)
   - [Database allow entries](#database-allow-entries)
   - [Runtime settings and audit trail](#runtime-settings-and-audit-trail)
+  - [Challenge action](#challenge-action)
   - [Breaking changes in 0.2.0](#breaking-changes-in-020)
 - [To 0.1.0](#to-010)
   - [First release](#first-release)
@@ -116,6 +117,38 @@ the pages, a `writer` service. Without a writer the settings and zone mode pages
 the `ai_guard` log channel at `notice` (`audit.log_level`); with the audit bundle's action log recorder registered
 they go there instead (`audit.auditkit: true` by default).
 
+### Challenge action
+
+Nothing changes until a zone opts in. To challenge clients in a zone:
+
+```bash
+composer require nowo-tech/altcha-type-bundle symfony/rate-limiter
+```
+
+```yaml
+# config/bundles.php: Nowo\AltchaTypeBundle\NowoAltchaTypeBundle::class => ['all' => true]
+# config/routes/nowo_altcha_type.yaml: the proof-of-work bundle's challenge route
+nowo_altcha_type:
+    resource: '@NowoAltchaTypeBundle/Controller/'
+    type: attribute
+```
+
+```yaml
+nowo_ai_guard:
+    challenge:
+        secret: '%env(AI_GUARD_CHALLENGE_SECRET)%'   # at least 32 random bytes
+    zones:
+        docs:
+            challenge: { enabled: true }              # evidence-only blocks become challenges here
+            rules:
+                - { when: { class: declared_bot }, action: challenge }
+```
+
+The verify route comes from the bundle's route loader (`type: nowo_ai_guard`, import it without a prefix; it is
+registered even with `ui.enabled: false`). If a firewall locks every path, allow `^/_ai-guard/challenge` and
+`^/_nowo/altcha/challenge` anonymously. The pass cookie is `Secure`: serve the site over HTTPS (browsers accept it on
+`localhost`).
+
 ### Breaking changes in 0.2.0
 
 None for configuration and the request path. The new ports (`DecisionReaderInterface`,
@@ -128,6 +161,13 @@ To note:
   `allow_entry.revoke`, `zone_mode.change`, `setting.change` (manage): a host access checker with an exhaustive
   `match` must handle them.
 - `nowo:ai-guard:purge` also reports the deleted allow entries; `Purger::purge()` returns an `allow_entries` count.
+- `Action::SUPPORTED` now contains `challenge`; the 0.1 list is `Action::BASIC` (still the default of
+  `tenant_overridable`). A `challenge` in a zone that did not opt in now fails with "needs challenge.enabled: true"
+  instead of "available from AiGuardBundle 0.2".
+- `ReasonCode` gains `challenge_passed`, `challenge_fallback`, `verified_no_challenge` and `challenge_refused`; a
+  host `match` on it must handle them.
+- `Zone` gains the trailing constructor arguments `challenge` and `evidenceAction`, `AiGuardSettings` the trailing
+  `challengePassTtl`, and `GuardRequest::guard()` the optional `$pass` and `$prefersHtml` (all with defaults).
 
 ## To 0.1.0
 

@@ -12,6 +12,7 @@
   - [Feed poisoning](#feed-poisoning)
   - [Failure behaviour](#failure-behaviour)
   - [Exact identifiers](#exact-identifiers)
+  - [Challenge and pass](#challenge-and-pass)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Permissions and exposure](#permissions-and-exposure)
@@ -102,12 +103,32 @@ settings provider backed by a database must audit its own changes: the bundle tr
 Zone, tenant, class, operator, action and hash columns use binary collations on MySQL / MariaDB, so look-alike or
 case-variant values never collapse into one aggregate.
 
+### Challenge and pass
+
+- The pass is `base64url("v1.<key id>.<zones>.<expiry>.<mac>")`, the MAC an HMAC-SHA256 under `challenge.secret`
+  (env-only, at least 32 bytes: a shorter literal fails the build, a shorter environment value refuses to issue and
+  accept passes) over a fixed label, the key id, the zones, the expiry and the SHA-256 of the client's /24 or /48
+  and of the User-Agent. It is checked with `hash_equals`; a tampered, expired, unknown-key, malformed (over 2048
+  bytes) or other-zone pass is ignored, and the request is challenged again.
+- Replay outside the binding fails: another network or another User-Agent. Inside the same /24 or /48 with the same
+  User-Agent a copied cookie works until it expires (Q-AG2-5); the cookie is `HttpOnly`, `Secure` and `__Host-`.
+- The proof of work is verified by the proof-of-work form bundle (signature, expiry, profile, single use through its
+  replay cache; the build requires the replay protection). Nothing is stored in the database.
+- The verify endpoint is rate-limited per client network (keyed hash, 30 per minute by default, 429 with
+  `Retry-After`), accepts POST only, answers 400 for an unknown zone or a zone without the opt-in, and redirects only
+  to a same-origin path (`/x`, never `//x`, `\`, a scheme, whitespace or control characters; anything else is `/`).
+  It has no CSRF token: it is stateless, and a forged post can only give the visitor a pass of their own.
+- A pass turns only `challenge` into `allow`: it never lifts a block. Verified bots are never challenged; spoofed
+  claims are blocked instead. Interstitial and verify responses are `no-store, private` with `X-Robots-Tag: noindex`.
+- Key rotation: `key_id` with `previous` (accepted until removed, never issued).
+
 ## Secrets and cryptography
 
 `privacy.ip_hash_secret` (env-only, default `kernel.secret`) keys HMAC-SHA256 with a monthly derived key. SHA-256 for
 the User-Agent hash. `allowlist.prefix_key_secret` (env-only, default `kernel.secret`, at least 32 bytes: a shorter
 literal fails the build, a shorter environment value refuses prefix entries) keys the HMAC-SHA256 of allowed prefixes,
-so the database and the snapshot file never hold an address. No other secret is handled.
+so the database and the snapshot file never hold an address. `challenge.secret` and `challenge.previous` (env-only,
+at least 32 bytes) sign the challenge passes and key the rate-limit counters. No other secret is handled.
 
 ## Logging
 
@@ -116,7 +137,8 @@ address, a User-Agent or a feed body.
 
 ## Permissions and exposure
 
-Without `ui.enabled` the bundle has no route, no controller and no form. With it, four read-only GET pages under
+Without `ui.enabled` and without a zone that enables challenge the bundle has no route, no controller and no form. A
+zone with challenge adds the anonymous `POST challenge.path` verify endpoint (above). With it, four read-only GET pages under
 `ui.path_prefix`, each behind `AiGuardGuard` (house access pattern: checker, then the `nowo_ai_guard.access_check`
 event; nobody signed in is denied unless `allow_unauthenticated`). The decision page checks a second time with the
 decision's tenant. The pages never show a client address (none is stored), a full hash or the User-Agent hash; the
@@ -150,6 +172,10 @@ the sync never downloads catalog data, only the range feeds the installed catalo
 ## Residual risks
 
 - Crawlers using residential proxies and browser User-Agents are not identified (evidence only).
+- A proof of work costs a real browser a second or two; a crawler that runs a browser, or a solver farm, can pay it.
+  Everyone behind the same /24 or /48 with the same User-Agent can share a pass until it expires.
+- On several nodes the proof-of-work replay cache must be shared (and locked), or a solution can be used once per
+  node.
 - A vendor that publishes wrong ranges verifies wrong addresses; the gate limits only implausible changes.
 - Until the first sync (or after `max_age_days`) spoofs are only `declared_bot`.
 - The ranges file is per node; a node whose sync fails serves older ranges until they go stale.

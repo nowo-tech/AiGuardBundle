@@ -23,7 +23,8 @@ use function in_array;
 /**
  * Turns a verdict into a decision (contract sections 4.4, 9, 10): the configured allowlist, then the database allow
  * entries in force (0.2 S2, rule reference `allowlist:entry:<id>`), then the tenant's rules, then the zone's
- * rules (first match), else the zone default; then the safety rules; then the mode (`observe` and dry-run rules only
+ * rules (first match), else the zone default; then the safety rules (evidence alone never blocks: a block becomes the
+ * zone's `evidenceAction`, `log` or, in a zone that opted in, `challenge`); then the mode (`observe` and dry-run rules only
  * log what they would stop). Pure: no I/O.
  */
 final readonly class PolicyEvaluator
@@ -46,7 +47,7 @@ final readonly class PolicyEvaluator
 
         if ($verdict->class->isEvidenceOnly()) {
             if ($would === Action::Block && !$zone->allowEvidenceBlock) {
-                [$would, $reason] = [Action::Log, ReasonCode::EvidenceDowngrade];
+                [$would, $reason] = [$zone->evidenceAction, ReasonCode::EvidenceDowngrade];
             }
             if ($facts->authenticated && $would->interrupts()) {
                 [$would, $reason] = [Action::Log, ReasonCode::AuthenticatedDowngrade];

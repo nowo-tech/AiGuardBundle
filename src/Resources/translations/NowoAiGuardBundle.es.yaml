@@ -5,6 +5,13 @@ ai_guard:
     detail: 'No se permite el acceso automatizado a este recurso.'
     help: 'Si eres una persona y crees que es un error, contacta con el responsable del sitio e indica la referencia siguiente.'
     reference: 'Referencia:'
+  challenge:
+    title: 'Un momento, por favor'
+    detail: 'Esta página está protegida frente a accesos automatizados. Tu navegador resuelve un pequeño reto y después continúas.'
+    submit: 'Continuar'
+    failed: 'La comprobación no ha funcionado. Inténtalo de nuevo.'
+    too_many: 'Demasiados intentos. Espera un minuto y vuelve a intentarlo.'
+    noscript: 'La comprobación necesita JavaScript.'
   admin:
     nav:
       label: 'AI Guard'

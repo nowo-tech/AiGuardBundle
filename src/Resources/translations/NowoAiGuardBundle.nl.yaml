@@ -5,6 +5,13 @@ ai_guard:
     detail: 'Geautomatiseerde toegang tot deze bron is niet toegestaan.'
     help: 'Bent u een persoon en denkt u dat dit een fout is, neem dan contact op met de beheerder van de site en vermeld de referentie hieronder.'
     reference: 'Referentie:'
+  challenge:
+    title: 'Een ogenblik, alstublieft'
+    detail: 'Deze pagina is beschermd tegen geautomatiseerde toegang. Uw browser lost een korte puzzel op, daarna gaat u verder.'
+    submit: 'Doorgaan'
+    failed: 'De controle is mislukt. Probeer het opnieuw.'
+    too_many: 'Te veel pogingen. Wacht een minuut en probeer het opnieuw.'
+    noscript: 'De controle heeft JavaScript nodig.'
   admin:
     nav:
       label: 'AI Guard'

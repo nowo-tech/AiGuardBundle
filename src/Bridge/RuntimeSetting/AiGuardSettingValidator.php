@@ -25,7 +25,7 @@ use const JSON_UNESCAPED_SLASHES;
 /**
  * Bounds of the AI guard runtime settings, on every value whatever its source (stored, configured, new): a mode
  * (`off` / `observe` / `enforce`), the `zone_modes` map (a JSON object of configured zone ids to modes, at most one
- * entry per zone, stored sorted), a rate (0..1) or a day count in a range. Refuses, never clamps; the reason never
+ * entry per zone, stored sorted), a rate (0..1), or a day or second count in a range. Refuses, never clamps; the reason never
  * quotes the value. Pure.
  */
 final readonly class AiGuardSettingValidator implements RuntimeSettingValidatorInterface
@@ -42,8 +42,11 @@ final readonly class AiGuardSettingValidator implements RuntimeSettingValidatorI
     /** A day count in `min..max`. */
     public const DAYS = 'days';
 
+    /** A number of seconds in `min..max` (`challenge.pass_ttl`). */
+    public const SECONDS = 'seconds';
+
     /**
-     * @param self::DAYS|self::MODE|self::RATE|self::ZONE_MODES $kind
+     * @param self::DAYS|self::MODE|self::RATE|self::SECONDS|self::ZONE_MODES $kind
      * @param list<string> $zones configured zone ids (`zone_modes`)
      */
     public function __construct(private string $kind, private array $zones = [], private int $min = 1, private int $max = 365)

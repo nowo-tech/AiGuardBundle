@@ -1,0 +1,33 @@
+{# Challenge interstitial (0.2). Override in templates/bundles/NowoAiGuardBundle/challenge.html.twig. Variables: form (zone + return), code, reference (null after a failed check), zone, action, return, field, widget (provider HTML with the solution field), error (null, "failed" or "too_many"). Keep the form and the widget. #}
+<!doctype html>
+<html lang="{{ app.request.locale|default('en') }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'ai_guard.challenge.title'|trans({}, 'NowoAiGuardBundle') }}</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { margin: 0; font: 16px/1.5 system-ui, sans-serif; display: grid; min-height: 100vh; place-items: center; }
+        main { max-width: 36rem; padding: 2rem 1rem; }
+        form { display: grid; gap: 1rem; justify-items: start; }
+        button { font: inherit; padding: 0.5rem 1.25rem; cursor: pointer; }
+        code { font-size: 0.95em; }
+    </style>
+</head>
+<body>
+<main data-testid="ai-guard-challenge">
+    <h1>{{ 'ai_guard.challenge.title'|trans({}, 'NowoAiGuardBundle') }}</h1>
+    <p>{{ 'ai_guard.challenge.detail'|trans({}, 'NowoAiGuardBundle') }}</p>
+    {% if error %}<p role="alert" data-testid="ai-guard-challenge-error">{{ ('ai_guard.challenge.' ~ error)|trans({}, 'NowoAiGuardBundle') }}</p>{% endif %}
+    {{ form_start(form) }}
+        {{ form_widget(form.zone) }}
+        {{ form_widget(form.return) }}
+        {{ widget|raw }}
+        <noscript><p>{{ 'ai_guard.challenge.noscript'|trans({}, 'NowoAiGuardBundle') }}</p></noscript>
+        <button type="submit">{{ 'ai_guard.challenge.submit'|trans({}, 'NowoAiGuardBundle') }}</button>
+    {{ form_end(form, {render_rest: false}) }}
+    {% if reference %}<p>{{ 'ai_guard.blocked.reference'|trans({}, 'NowoAiGuardBundle') }} <code>{{ reference }}</code> <code>{{ code }}</code></p>{% endif %}
+</main>
+</body>
+</html>

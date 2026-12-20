@@ -54,6 +54,9 @@ below 2 MiB. `tests/Integration/Messenger/MessengerTest.php` checks one message 
 `WorkerModeTest::allowEntriesReachEveryWorkerWithoutStaleState` serves 1 200 requests on one kernel while entries are
 created and revoked and another node replaces the snapshot file: after each change and the refresh interval every
 request sees the current list, never a stale one.
+`WorkerModeTest::passesNeverLeakBetweenVisitorsOfOneWorker` serves 1 500 requests on one kernel to two visitors of a
+challenge zone (different networks and browsers): the pass one visitor earns halfway lets only that visitor through,
+the other's copied cookie is challenged, and the codec, gate and issuer keep no per-request state.
 
 ## Static analysis
 

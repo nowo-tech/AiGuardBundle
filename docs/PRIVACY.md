@@ -35,6 +35,12 @@ characters of a prefix hash. Do not put personal data in the reason.
 The audit trail of policy changes holds the actor, the action, the subject id and the before / after codes; no
 address.
 
+The challenge (0.2) stores nothing on the server. The pass cookie `__Host-aig_pass` holds the zones, the expiry, the
+key id and an HMAC over those and the SHA-256 hashes of the client's /24 or /48 and of the User-Agent; it holds no
+address and no identifier, and expires after `challenge.pass_ttl` (30 minutes by default). It is strictly necessary
+for the protection the visitor asked to pass. The verify rate limit keeps a counter per keyed hash of the network in
+the cache pool for one minute.
+
 ## What is never stored
 
 The client address, the full path or query string, cookies, authorization headers, request bodies and the user
