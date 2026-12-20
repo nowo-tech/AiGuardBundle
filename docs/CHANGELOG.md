@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `ReverseDnsResolverInterface` port (`rdns.resolver` replaces it); port `RdnsCandidateStoreInterface`; event
   `AiRdnsVerified`; `catalog:sync --no-rdns`.
 - Range formats `sail_toml` (a strict TOML subset; only the prefix sets of an `exhaustive = true` service named like
-  the entry's User-Agent tokens) and `cidr_text` (one address or CIDR per line), opt-in with `catalog.formats`
+  the entry's User-Agent tokens; a document without one, or without `[[services]]`, is refused) and `cidr_text` (one address or CIDR per line), opt-in with `catalog.formats`
   (default `[prefixes_json]`). Same caps (1 MiB, 50 000 networks) and plausibility gate as `prefixes_json`.
 - Simulator page (`ui.simulator: false` by default): what a User-Agent, address, method, host, path, route and
   allowlisted headers would be classified and decided as, without storing, counting or dispatching anything. Needs

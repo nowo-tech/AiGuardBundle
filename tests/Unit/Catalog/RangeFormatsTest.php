@@ -88,11 +88,18 @@ final class RangeFormatsTest extends TestCase
     }
 
     #[Test]
-    public function sailWithoutTokensOrServicesReadsEverySet(): void
+    public function sailWithoutServicesOrTokensIsRefused(): void
     {
-        self::assertSame(4, (new RangesParser())->parse(self::SAIL, RangeSource::SAIL_TOML)->count());
         $plain = "[[prefix_sets]]\nname = \"a\"\nprefixes = [\"192.0.2.0/24\"]\n[[prefix_sets]]\nname = \"b\"\nipv4_prefixes = [\"198.51.100.0/24\"]";
-        self::assertSame(2, (new RangesParser())->parse($plain, RangeSource::SAIL_TOML, ['Agent-X'])->count());
+        foreach ([[$plain, ['Agent-X']], [self::SAIL, []]] as [$body, $tokens]) {
+            try {
+                (new RangesParser())->parse($body, RangeSource::SAIL_TOML, $tokens);
+                self::fail('A document that names no exhaustive service for the entry was accepted.');
+            } catch (CatalogException $exception) {
+                self::assertSame('The SAIL document names no exhaustive service for this entry.', $exception->getMessage());
+            }
+        }
+        self::assertSame(2, (new RangesParser())->parse($plain . "\n[[services]]\nname = \"Agent-X\"\nexhaustive = true\nprefix_sets = [\"a\", \"b\"]", RangeSource::SAIL_TOML, ['agent-x'])->count());
     }
 
     #[Test]
@@ -115,7 +122,7 @@ final class RangeFormatsTest extends TestCase
         yield 'service without name' => ["[[prefix_sets]]\nname = \"a\"\n[[services]]\nprefix_sets = [\"a\"]"];
         yield 'service with unknown set' => ["[[prefix_sets]]\nname = \"a\"\n[[services]]\nname = \"Agent-X\"\nexhaustive = true\nprefix_sets = [\"b\"]"];
         yield 'service set not a string' => ["[[prefix_sets]]\nname = \"a\"\n[[services]]\nname = \"Agent-X\"\nexhaustive = true\nprefix_sets = [1]"];
-        yield 'invalid network' => ["[[prefix_sets]]\nname = \"a\"\nprefixes = [\"192.0.2.0/99\"]"];
+        yield 'invalid network' => ["[[prefix_sets]]\nname = \"a\"\nprefixes = [\"192.0.2.0/99\"]\n[[services]]\nname = \"Agent-X\"\nexhaustive = true\nprefix_sets = [\"a\"]"];
     }
 
     #[Test]
@@ -129,9 +136,9 @@ final class RangeFormatsTest extends TestCase
     #[Test]
     public function sailIsCappedLikeTheOtherFormats(): void
     {
-        $body = "[[prefix_sets]]\nname = \"a\"\nprefixes = [\"192.0.2.1\", \"192.0.2.2\", \"192.0.2.3\"]";
+        $body = "[[prefix_sets]]\nname = \"a\"\nprefixes = [\"192.0.2.1\", \"192.0.2.2\", \"192.0.2.3\"]\n[[services]]\nname = \"Agent-X\"\nexhaustive = true\nprefix_sets = [\"a\"]";
         $this->expectExceptionObject(new CatalogException('RANGES_INVALID', 'The SAIL document lists more networks than allowed.'));
-        (new RangesParser(2))->parse($body, RangeSource::SAIL_TOML);
+        (new RangesParser(2))->parse($body, RangeSource::SAIL_TOML, ['Agent-X']);
     }
 
     /**
@@ -156,6 +163,8 @@ final class RangeFormatsTest extends TestCase
         yield 'unterminated array' => ['a = [1,'];
         yield 'bad table header' => ['[a b]'];
         yield 'unterminated table header' => ['[[a'];
+        yield 'digit-only table name (fuzzer case ZNW-L1)' => ["[123]\na = 1"];
+        yield 'digit-only array of tables name' => ["[[ 7 ]]\nb = 2"];
     }
 
     #[Test]

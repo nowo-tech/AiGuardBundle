@@ -268,8 +268,8 @@ changes nothing; a source in a format that is not listed shows as `unsupported` 
 SAIL is read with a strict TOML subset (comments, tables, arrays of tables, strings, booleans, numbers, dates as text,
 arrays two levels deep): inline tables, multi-line strings and duplicate keys refuse the document. Only the prefix sets
 of a service whose name is one of the entry's User-Agent tokens and that says `exhaustive = true` are read, because only
-a complete list can prove a spoof; a document without such a service is refused. A document without `[[services]]`
-contributes all of its sets. Every format has the same caps as `prefixes_json` (1 MiB body, 50 000 networks) and goes
+a complete list can prove a spoof; a document without such a service, also one without `[[services]]`, is refused.
+Table names made only of digits are refused as well. Every format has the same caps as `prefixes_json` (1 MiB body, 50 000 networks) and goes
 through the same plausibility gate.
 
 ## Reverse DNS

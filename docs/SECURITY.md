@@ -105,7 +105,8 @@ empty check and the /8 or /16 floor stay).
 The `sail_toml` and `cidr_text` formats (0.2.1, opt-in through `catalog.formats`) share the 1 MiB body cap, the
 50 000 network cap and the gate. SAIL is read with a strict TOML subset (no inline tables, no multi-line strings,
 duplicate keys refused, arrays two levels deep), and only the sets of an `exhaustive = true` service named like the
-entry's tokens count: a partial list never turns legitimate traffic into `spoofed_bot`.
+entry's tokens count, and a document without `[[services]]` is refused: a partial list never turns legitimate traffic
+into `spoofed_bot`.
 
 ### Reverse DNS
 

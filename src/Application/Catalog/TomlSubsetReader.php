@@ -7,9 +7,12 @@ namespace Nowo\AiGuardBundle\Application\Catalog;
 use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
 
 use function array_key_exists;
+use function ctype_digit;
 use function implode;
+use function is_string;
 use function preg_match;
 use function preg_replace;
+use function str_starts_with;
 use function strlen;
 use function strpos;
 use function substr;
@@ -72,7 +75,7 @@ final readonly class TomlSubsetReader
         }
         $tables = [];
         foreach ($arrays as $key => $list) {
-            if ($key[0] === '[') {
+            if (is_string($key) && str_starts_with($key, '[')) {
                 $tables[substr($key, 1)] = $list;
             }
         }
@@ -95,6 +98,10 @@ final readonly class TomlSubsetReader
             throw self::invalid();
         }
         $name = (string) preg_replace('/\s+/', '', $name);
+        if (ctype_digit($name)) {
+            // A digit-only table name would become an integer array key; no SAIL table is named so (ZNW-L1).
+            throw self::invalid();
+        }
 
         return [($array ? '[' : '') . $name, (int) $close + ($array ? 2 : 1)];
     }

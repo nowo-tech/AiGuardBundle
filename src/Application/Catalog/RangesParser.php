@@ -12,7 +12,6 @@ use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
 use Nowo\AiGuardBundle\Domain\Exception\InvalidValueException;
 
 use function array_is_list;
-use function array_keys;
 use function array_map;
 use function array_values;
 use function count;
@@ -151,8 +150,9 @@ final readonly class RangesParser
     }
 
     /**
-     * The prefix sets to read: every set without `[[services]]` (or without tokens to match), else the sets of the
-     * matching exhaustive services.
+     * The prefix sets to read: the sets of the `exhaustive = true` services named like one of the entry's tokens. A
+     * document without `[[services]]`, or an entry without tokens, says nothing complete about the entry and is refused
+     * (audit ZNW-L2): a partial list must never turn legitimate traffic into `spoofed_bot`.
      *
      * @param list<array<string, mixed>> $declared the `[[services]]` tables
      * @param list<string> $tokens
@@ -164,9 +164,6 @@ final readonly class RangesParser
      */
     private function selected(array $declared, array $tokens, array $sets): array
     {
-        if ($declared === [] || $tokens === []) {
-            return array_map(static fn (int|string $name): string => (string) $name, array_keys($sets));
-        }
         $tokens   = array_map(strtolower(...), $tokens);
         $selected = [];
         foreach ($declared as $service) {
