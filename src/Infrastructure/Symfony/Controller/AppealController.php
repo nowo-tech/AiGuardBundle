@@ -32,9 +32,10 @@ use function is_string;
 /**
  * The public appeal pages (0.2 S4, `GET|POST {appeals.path}/{reference}` and `GET .../status`, exempt from
  * classification). The link of the 403 / challenge page carries a signed token: without a valid one, or after the
- * decision retention window, the form is not shown. A submission goes through the rate limits (network, reference,
- * site), the stateless form token (signed with the reference and the visitor's network; a cross-site `Origin` or
- * `Sec-Fetch-Site` is refused), the single-use proof of work, then the submitter. The answer is the same thank-you
+ * decision retention window, the form is not shown. A submission goes through the per-network rate limit, the link
+ * token, the stateless form token (signed with the reference and the visitor's network; a cross-site `Origin` or
+ * `Sec-Fetch-Site` is refused), the single-use proof of work, then the per-reference and site limits (only a post that
+ * passed every check counts there, so junk cannot use up the site quota), then the submitter. The answer is the same thank-you
  * page for a new, a merged or an unknown reference (no reference oracle); the status page shows only the appeal sent
  * from the visitor's own network. Every answer is `no-store`, `noindex` and `no-referrer`. Stateless.
  */
@@ -79,12 +80,9 @@ final readonly class AppealController
         $ref = DecisionReference::normalize($reference);
         $ip  = RequestFactsFactory::clientIp((string) $request->getClientIp());
         if ($request->isMethod('POST')) {
-            $retry = $this->limiter->submit($ip, $ref->value ?? $reference);
+            $retry = $this->limiter->network($ip);
             if ($retry !== null) {
-                $response = $this->page(self::TOO_MANY, $reference, [], Response::HTTP_TOO_MANY_REQUESTS);
-                $response->headers->set('Retry-After', (string) $retry);
-
-                return $response;
+                return $this->tooMany($reference, $retry);
             }
         }
         $form = $this->appealForm($request, []);
@@ -108,6 +106,11 @@ final readonly class AppealController
         $solution = $request->request->all()[ChallengeContext::FIELD] ?? null;
         if (!is_string($solution) || $solution === '' || !$this->provider->verify($solution)) {
             return $this->formPage($request, $data, $ref, $network, $token, 'solution', Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        // the reference and site quotas count only posts with a valid link, form token and proof of work (ZNS-L1)
+        $retry = $this->limiter->accepted($ref->value);
+        if ($retry !== null) {
+            return $this->tooMany($ref->value, $retry);
         }
         $message = $data['message'] ?? null;
         $contact = $data['contact'] ?? null;
@@ -223,6 +226,17 @@ final readonly class AppealController
             'X-Robots-Tag'    => 'noindex',
             'Referrer-Policy' => 'no-referrer',
         ]);
+    }
+
+    /**
+     * The 429 page with `Retry-After`.
+     */
+    private function tooMany(string $reference, int $retry): Response
+    {
+        $response = $this->page(self::TOO_MANY, $reference, [], Response::HTTP_TOO_MANY_REQUESTS);
+        $response->headers->set('Retry-After', (string) $retry);
+
+        return $response;
     }
 
     /**

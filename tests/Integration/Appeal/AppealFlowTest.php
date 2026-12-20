@@ -42,7 +42,9 @@ use function base64_encode;
 use function html_entity_decode;
 use function json_decode;
 use function preg_match;
+use function range;
 use function sprintf;
+use function str_contains;
 use function str_repeat;
 use function str_replace;
 
@@ -147,6 +149,7 @@ final class AppealFlowTest extends KernelTestCase
         $path   = '/admin/ai-guard/appeals/' . $appeal->id . '/approve';
         $dialog = $this->send('GET', $path, [], self::IP, 'Mozilla/5.0', [], ['HTTP_X_NOWO_DIALOG' => '1'] + self::basic('admin'));
         self::assertStringContainsString('data-nowo-ui-dialog-actions', (string) $dialog->getContent());
+        self::assertTrue(self::allowChecked((string) $dialog->getContent()), 'same network: "allow" starts checked');
         $token = self::token((string) $dialog->getContent(), 'ai_guard_appeal_approve');
         $stale = $this->send('POST', $path, [], self::IP, 'Mozilla/5.0', ['ai_guard_appeal_approve' => ['expected' => '99', 'note' => 'Welcome', 'allow' => '1', 'zone' => 'kb', 'days' => '7', '_token' => $token['_token']]], self::basic('admin'));
         self::assertSame(422, $stale->getStatusCode());
@@ -284,6 +287,35 @@ final class AppealFlowTest extends KernelTestCase
     }
 
     #[Test]
+    public function junkPostsFromManyNetworksDoNotUseUpTheSiteQuota(): void
+    {
+        $this->start(['appeals' => ['rate_limit' => ['per_prefix' => 1, 'global' => 2]]], ['appeals' => true]);
+        $keys = new AppealKeys(self::SECRET);
+        $url  = sprintf('/_ai-guard/appeal/%s?t=%s', 'ABCDEFGHJK', $keys->linkToken('ABCDEFGHJK', $this->clock()->now()->getTimestamp()));
+        $html = (string) $this->send('GET', $url, [], '198.51.100.1')->getContent();
+        // ZNS-L1: posts without a link token, with a forged form token or without a proof of work, each from a fresh
+        // /24, are refused and leave the site quota (2) intact
+        foreach (range(1, 6) as $i) {
+            $ip = sprintf('10.%d.0.1', $i);
+            self::assertSame(410, $this->send('POST', '/_ai-guard/appeal/ABCDEFGHJK', [], $ip, 'Mozilla/5.0', ['ai_guard_appeal' => ['message' => 'junk']])->getStatusCode(), $ip);
+            $ip = sprintf('10.%d.1.1', $i);
+            self::assertSame(403, $this->send('POST', $url, [], $ip, 'Mozilla/5.0', ['ai_guard_appeal' => ['message' => 'junk', 'token' => 'x'] + self::fields($html), ChallengeContext::FIELD => AltchaSolver::payload()])->getStatusCode(), $ip);
+        }
+        $other = (string) $this->send('GET', $url, [], '198.51.100.2')->getContent();
+        self::assertSame(422, $this->send('POST', $url, [], '198.51.100.2', 'Mozilla/5.0', ['ai_guard_appeal' => ['message' => 'junk'] + self::fields($other), ChallengeContext::FIELD => 'x'], ['HTTP_SEC_FETCH_SITE' => 'same-origin'])->getStatusCode(), 'no proof of work');
+        // two real submissions still fit; the third (another reference, another network) hits the site quota
+        $first = (string) $this->send('GET', $url, [], '203.0.113.1')->getContent();
+        self::assertSame(200, $this->post($url, $first, 'One', null, '203.0.113.1')->getStatusCode());
+        $second = (string) $this->send('GET', $url, [], '203.0.114.1')->getContent();
+        self::assertSame(200, $this->post($url, $second, 'Two', null, '203.0.114.1')->getStatusCode());
+        $next  = sprintf('/_ai-guard/appeal/%s?t=%s', 'BCDEFGHJKM', $keys->linkToken('BCDEFGHJKM', $this->clock()->now()->getTimestamp()));
+        $third = (string) $this->send('GET', $next, [], '203.0.115.1')->getContent();
+        $full  = $this->post($next, $third, 'Three', null, '203.0.115.1');
+        self::assertSame(429, $full->getStatusCode());
+        self::assertGreaterThan(0, (int) $full->headers->get('Retry-After'));
+    }
+
+    #[Test]
     public function newAppealsAreRefusedWhileTheQueueIsFull(): void
     {
         $this->start(['appeals' => ['max_open' => 1]], ['appeals' => true]);
@@ -320,7 +352,10 @@ final class AppealFlowTest extends KernelTestCase
 
         // a spoofed claim is never allowed; rejecting it answers the appellant
         $spoofedAppeal = $byRef[$spoofedRef];
-        $refused       = $this->decide($spoofedAppeal, 'approve', ['note' => 'No', 'allow' => '1', 'days' => '5']);
+        $form          = (string) $this->admin('/admin/ai-guard/appeals/' . $spoofedAppeal->id . '/approve')->getContent();
+        self::assertStringContainsString('name="ai_guard_appeal_approve[allow]"', $form);
+        self::assertFalse(self::allowChecked($form), 'ZNS-I1: another network than the decision: "allow" starts unchecked');
+        $refused = $this->decide($spoofedAppeal, 'approve', ['note' => 'No', 'allow' => '1', 'days' => '5']);
         self::assertSame(422, $refused->getStatusCode());
         self::assertStringContainsString('spoofed claim', (string) $refused->getContent());
         $rejected = $this->decide($spoofedAppeal, 'reject', ['note' => "Not a person.\nSorry."]);
@@ -502,6 +537,16 @@ final class AppealFlowTest extends KernelTestCase
         self::assertSame(1, preg_match('#href="(/_ai-guard/appeal/([0-9A-Z]{10})\?t=[^"]+)"#', $html, $match), 'the page links to the appeal form');
 
         return [$match[2], html_entity_decode($match[1])];
+    }
+
+    /**
+     * Whether the "allow" checkbox of an approve form is checked.
+     */
+    private static function allowChecked(string $html): bool
+    {
+        self::assertSame(1, preg_match('#<input[^>]*name="ai_guard_appeal_approve\[allow\]"[^>]*>#', $html, $match), 'the approve form has the allow checkbox');
+
+        return str_contains($match[0], 'checked');
     }
 
     /**

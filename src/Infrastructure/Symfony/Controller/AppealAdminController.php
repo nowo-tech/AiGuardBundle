@@ -83,6 +83,8 @@ final readonly class AppealAdminController
         $form = $this->forms->createNamed('', AppealFilterType::class, [], ['zones' => $this->zones]);
         $form->handleRequest($request);
         $filter = $this->filter($form);
+        // ZNS-I2: checked with the filter's tenant only, and the rows are not restricted to the tenants the actor may
+        // see: right for instance admins (Q-AG2-9). Before tenant-scoped admins arrive, the query must filter by them.
         $this->guard->denyUnlessGranted(AiGuardAction::ViewAppeals, $filter?->tenant);
         $page  = $filter instanceof AppealFilter ? $this->appeals->page($filter, DecisionCursor::fromString($request->query->get(DecisionCursor::PARAM)), $this->perPage) : null;
         $query = [];
@@ -129,9 +131,11 @@ final readonly class AppealAdminController
         $this->guard->denyUnlessGranted(AiGuardAction::DecideAppeal, self::tenantOf($appeal, $decision), $appeal->id);
         $approve = $verdict === 'approve';
         $zone    = $appeal->zone ?? $decision?->zone;
-        $form    = $this->forms->createNamed('ai_guard_appeal_' . $verdict, AppealDecisionType::class, [
+        // ZNS-I1: an appeal sent from another network than the decision's starts with "allow" unchecked (whoever posts
+        // a shared link first decides the network an approval allows): the reviewer must choose it
+        $form = $this->forms->createNamed('ai_guard_appeal_' . $verdict, AppealDecisionType::class, [
             'expected' => (string) $appeal->version,
-            'allow'    => true,
+            'allow'    => $decision?->sameNetwork($appeal->ipPrefixHash, $appeal->keyEpoch) !== false,
             'zone'     => $zone !== null && in_array($zone, $this->zones, true) ? $zone : null,
             'days'     => $this->reviewer->allowDays(),
         ], ['approve' => $approve, 'zones' => $this->zones, 'max_days' => $this->reviewer->maxDays(), 'action' => $request->getRequestUri()]);
