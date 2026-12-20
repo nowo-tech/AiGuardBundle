@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Recours'
       settings: 'Réglages'
       catalog: 'Catalogue'
+      simulator: 'Simulateur'
     action:
       view: 'Voir'
       decisions: 'Décisions'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Ce réglage est en lecture seule.'
         invalid: 'Cette valeur n’est pas valide pour ce réglage.'
         stale: 'La valeur a changé entre-temps. Rechargez la page et réessayez.'
+    simulator:
+      title: 'Simulateur'
+      intro: 'Voyez comment le gardien IA classerait et déciderait une requête. Rien n''est enregistré, aucun événement n''est envoyé et aucun compteur ne change.'
+      submit: 'Simuler'
+      result: 'Résultat'
+      not_classified: 'Non classée : le mode global ou la zone est désactivé, ou le chemin est exempté.'
+      nothing_stored: 'Simulation seulement : rien n''a été enregistré.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Adresse du client'
+        method: 'Méthode'
+        host: 'Hôte'
+        path: 'Chemin'
+        route: 'Nom de la route'
+        headers: 'En-têtes'
+      help:
+        ua: 'Jusqu''à 512 octets, tel que le client l''envoie.'
+        ip: 'Adresse IPv4 ou IPv6 ; vide pour une adresse inconnue.'
+        path: 'Commence par / ; la chaîne de requête est ignorée.'
+        route: 'Facultatif : le nom de route que les zones comparent à leurs motifs de route.'
+        headers: 'Facultatif, un « Nom: valeur » par ligne (10 au plus) : accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Saisissez une adresse IPv4 ou IPv6.'
+        host: 'Saisissez un nom d''hôte comme example.com.'
+        path: 'Saisissez un chemin qui commence par / (sans espaces).'
+        route: 'Utilisez des lettres, des chiffres, « . », « _ » ou « - ».'
+        headers: 'Utilisez un « Nom: valeur » par ligne, 10 au plus, avec les noms d''en-tête indiqués.'

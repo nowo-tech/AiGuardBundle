@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Bezwaren'
       settings: 'Instellingen'
       catalog: 'Catalogus'
+      simulator: 'Simulator'
     action:
       view: 'Bekijken'
       decisions: 'Beslissingen'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Deze instelling is alleen-lezen.'
         invalid: 'Deze waarde is ongeldig voor deze instelling.'
         stale: 'De waarde is intussen gewijzigd. Herlaad de pagina en probeer het opnieuw.'
+    simulator:
+      title: 'Simulator'
+      intro: 'Bekijk hoe de AI-bewaker een verzoek zou indelen en beslissen. Er wordt niets opgeslagen, geen gebeurtenis verstuurd en geen teller gewijzigd.'
+      submit: 'Simuleren'
+      result: 'Resultaat'
+      not_classified: 'Niet ingedeeld: de globale modus of de zone staat uit, of het pad is uitgezonderd.'
+      nothing_stored: 'Alleen simulatie: er is niets opgeslagen.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Clientadres'
+        method: 'Methode'
+        host: 'Host'
+        path: 'Pad'
+        route: 'Routenaam'
+        headers: 'Headers'
+      help:
+        ua: 'Tot 512 bytes, zoals de client hem verstuurt.'
+        ip: 'IPv4- of IPv6-adres; leeg voor een onbekend adres.'
+        path: 'Begint met /; de querystring wordt genegeerd.'
+        route: 'Optioneel: de routenaam die zones met routepatronen vergelijken.'
+        headers: 'Optioneel, één "Naam: waarde" per regel (hoogstens 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Voer een IPv4- of IPv6-adres in.'
+        host: 'Voer een hostnaam in zoals example.com.'
+        path: 'Voer een pad in dat met / begint (zonder spaties).'
+        route: 'Gebruik letters, cijfers, ".", "_" of "-".'
+        headers: 'Gebruik één "Naam: waarde" per regel, hoogstens 10, met de genoemde headernamen.'

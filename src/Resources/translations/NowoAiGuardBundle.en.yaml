@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Appeals'
       settings: 'Settings'
       catalog: 'Catalog'
+      simulator: 'Simulator'
     action:
       view: 'View'
       decisions: 'Decisions'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'This setting is read-only.'
         invalid: 'This value is not valid for this setting.'
         stale: 'The value changed meanwhile. Reload the page and try again.'
+    simulator:
+      title: 'Simulator'
+      intro: 'See how the AI guard would classify and decide a request. Nothing is stored, no event is sent and no counter changes.'
+      submit: 'Simulate'
+      result: 'Result'
+      not_classified: 'Not classified: the global mode or the zone is off, or the path is exempt.'
+      nothing_stored: 'Simulation only: nothing was stored.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Client address'
+        method: 'Method'
+        host: 'Host'
+        path: 'Path'
+        route: 'Route name'
+        headers: 'Headers'
+      help:
+        ua: 'Up to 512 bytes, as the client sends it.'
+        ip: 'IPv4 or IPv6 address; empty for an unknown address.'
+        path: 'Starts with /; the query string is ignored.'
+        route: 'Optional: the route name that zones match with route globs.'
+        headers: 'Optional, one "Name: value" per line (at most 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Enter an IPv4 or IPv6 address.'
+        host: 'Enter a host name such as example.com.'
+        path: 'Enter a path that starts with / (no spaces).'
+        route: 'Use letters, digits, ".", "_" or "-".'
+        headers: 'Use one "Name: value" per line, at most 10, with the header names listed.'
