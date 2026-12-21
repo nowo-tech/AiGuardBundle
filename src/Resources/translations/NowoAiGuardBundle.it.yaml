@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Ricorsi'
       settings: 'Impostazioni'
       catalog: 'Catalogo'
+      simulator: 'Simulatore'
     action:
       view: 'Vedi'
       decisions: 'Decisioni'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Questa impostazione è in sola lettura.'
         invalid: 'Questo valore non è valido per questa impostazione.'
         stale: 'Il valore è cambiato nel frattempo. Ricarica la pagina e riprova.'
+    simulator:
+      title: 'Simulatore'
+      intro: 'Scopri come il guardiano IA classificherebbe e deciderebbe una richiesta. Non viene salvato nulla, non viene inviato alcun evento e nessun contatore cambia.'
+      submit: 'Simula'
+      result: 'Risultato'
+      not_classified: 'Non classificata: la modalità globale o la zona sono disattivate, oppure il percorso è esente.'
+      nothing_stored: 'Solo simulazione: non è stato salvato nulla.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Indirizzo del client'
+        method: 'Metodo'
+        host: 'Host'
+        path: 'Percorso'
+        route: 'Nome della rotta'
+        headers: 'Intestazioni'
+      help:
+        ua: 'Fino a 512 byte, come lo invia il client.'
+        ip: 'Indirizzo IPv4 o IPv6; vuoto per un indirizzo sconosciuto.'
+        path: 'Inizia con /; la query string viene ignorata.'
+        route: 'Facoltativo: il nome della rotta che le zone confrontano con i modelli di rotta.'
+        headers: 'Facoltativo, un "Nome: valore" per riga (al massimo 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Inserisci un indirizzo IPv4 o IPv6.'
+        host: 'Inserisci un nome host come example.com.'
+        path: 'Inserisci un percorso che inizi con / (senza spazi).'
+        route: 'Usa lettere, cifre, ".", "_" o "-".'
+        headers: 'Usa un "Nome: valore" per riga, al massimo 10, con i nomi di intestazione elencati.'

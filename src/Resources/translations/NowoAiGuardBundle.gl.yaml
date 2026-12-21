@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Recursos'
       settings: 'Axustes'
       catalog: 'Catálogo'
+      simulator: 'Simulador'
     action:
       view: 'Ver'
       decisions: 'Decisións'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Este axuste é de só lectura.'
         invalid: 'Este valor non é válido para este axuste.'
         stale: 'O valor cambiou mentres tanto. Recarga a páxina e téntao de novo.'
+    simulator:
+      title: 'Simulador'
+      intro: 'Comproba como clasificaría e decidiría o gardián de IA unha petición. Non se garda nada, non se envía ningún evento e non cambia ningún contador.'
+      submit: 'Simular'
+      result: 'Resultado'
+      not_classified: 'Sen clasificar: o modo global ou a zona están desactivados, ou a ruta está exenta.'
+      nothing_stored: 'Só simulación: non se gardou nada.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Enderezo do cliente'
+        method: 'Método'
+        host: 'Host'
+        path: 'Ruta'
+        route: 'Nome da ruta'
+        headers: 'Cabeceiras'
+      help:
+        ua: 'Ata 512 bytes, tal como o envía o cliente.'
+        ip: 'Enderezo IPv4 ou IPv6; baleiro para un enderezo descoñecido.'
+        path: 'Comeza por /; ignórase a cadea de consulta.'
+        route: 'Opcional: o nome de ruta que as zonas comparan con patróns de ruta.'
+        headers: 'Opcional, un "Nome: valor" por liña (como máximo 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Introduce un enderezo IPv4 ou IPv6.'
+        host: 'Introduce un nome de host como example.com.'
+        path: 'Introduce unha ruta que comece por / (sen espazos).'
+        route: 'Usa letras, díxitos, ".", "_" ou "-".'
+        headers: 'Usa un "Nome: valor" por liña, como máximo 10, cos nomes de cabeceira indicados.'

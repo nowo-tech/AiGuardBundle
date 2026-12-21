@@ -1,0 +1,18 @@
+{#- AI Guard simulator (0.2.1, UiKit form scaffold): the request form, and after a submit what the request would get.
+    Variables: page (View\FormPage), result (null before a submit; {classified: bool, items: list<View\DetailItem>}).
+    Every value is printed escaped (detail list partial). -#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+
+{% block nowo_ui_form_aside %}
+    {% if result is not null %}
+        <section class="{{ nowo_ui_class('card', page.bundle) }}" data-testid="ai-guard-simulation" aria-labelledby="ai-guard-simulation-title" aria-live="polite">
+            <h2 id="ai-guard-simulation-title">{{ 'ai_guard.admin.simulator.result'|trans({}, 'NowoAiGuardBundle') }}</h2>
+            {% if result.classified %}
+                {{ include('@NowoUiKitBundle/page/_detail_list.html.twig', {items: result.items, bundle: page.bundle}, false) }}
+            {% else %}
+                <p data-testid="ai-guard-simulation-none">{{ 'ai_guard.admin.simulator.not_classified'|trans({}, 'NowoAiGuardBundle') }}</p>
+            {% endif %}
+            <p>{{ 'ai_guard.admin.simulator.nothing_stored'|trans({}, 'NowoAiGuardBundle') }}</p>
+        </section>
+    {% endif %}
+{% endblock %}

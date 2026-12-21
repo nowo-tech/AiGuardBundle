@@ -6,8 +6,10 @@ namespace Nowo\AiGuardBundle\Infrastructure\Symfony\Http;
 
 use Nowo\AiGuardBundle\Application\GuardOutcome;
 use Nowo\AiGuardBundle\Application\GuardRequest;
+use Nowo\AiGuardBundle\Application\Rdns\RdnsCandidateCapture;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionRecord;
 use Nowo\AiGuardBundle\Domain\Model\Action;
+use Nowo\AiGuardBundle\Domain\Model\Verdict;
 use Nowo\AiGuardBundle\Domain\Policy\ZoneChallenge;
 use Nowo\AiGuardBundle\Domain\Port\DecisionSinkInterface;
 use Psr\Log\LoggerInterface;
@@ -26,7 +28,8 @@ use function str_starts_with;
  * firewall): build the facts, guard, keep the verdict and the pending decision on the request (attributes, never in a
  * service), and answer 403 when the decision blocks, or the challenge interstitial when it challenges (0.2; the pass cookie is
  * checked by the guard). On `kernel.terminate`: hand the pending decision to the sink and
- * remove it, so nothing outlives the request in a worker. No database, no network before the response.
+ * remove it, so nothing outlives the request in a worker; a claim waiting for its reverse-DNS check (0.2.1) also
+ * lists its address as a candidate then. No database, no network before the response.
  */
 final class AiGuardListener
 {
@@ -38,6 +41,9 @@ final class AiGuardListener
 
     /** Request attribute holding the record to write after the response. */
     private const PENDING_ATTRIBUTE = '_nowo_ai_guard_pending';
+
+    /** Request attribute holding the address of a claim waiting for its reverse-DNS check (0.2.1). */
+    private const RDNS_ATTRIBUTE = '_nowo_ai_guard_rdns';
 
     /** Paths of the profiler and the debug toolbar (never classified). */
     private const DEBUG_PREFIXES = ['/_wdt', '/_profiler'];
@@ -55,6 +61,7 @@ final class AiGuardListener
         private readonly DecisionSinkInterface $sink,
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly ?ChallengeResponseFactory $challenges = null,
+        private readonly ?RdnsCandidateCapture $rdns = null,
     ) {
     }
 
@@ -76,7 +83,8 @@ final class AiGuardListener
         $this->warnProxy($request);
         try {
             $pass    = $request->cookies->all()[ChallengeResponseFactory::PASS_COOKIE] ?? null;
-            $outcome = $this->guard->guard($this->facts->create($request), false, is_string($pass) ? $pass : null, !in_array($request->getPreferredFormat('html'), ['json', 'jsonld'], true));
+            $facts   = $this->facts->create($request);
+            $outcome = $this->guard->guard($facts, false, is_string($pass) ? $pass : null, !in_array($request->getPreferredFormat('html'), ['json', 'jsonld'], true));
         } catch (Throwable $exception) {
             $this->logger->error('AI guard failed; request allowed.', ['exception' => $exception::class]);
 
@@ -88,6 +96,9 @@ final class AiGuardListener
         $request->attributes->set(self::VERDICT_ATTRIBUTE, $outcome->decision->verdict);
         $request->attributes->set(self::DECISION_ATTRIBUTE, $outcome->decision);
         $request->attributes->set(self::PENDING_ATTRIBUTE, $outcome->record);
+        if ($this->rdns instanceof RdnsCandidateCapture && RdnsCandidateCapture::pending($outcome->decision->verdict)) {
+            $request->attributes->set(self::RDNS_ATTRIBUTE, $facts->clientIp);
+        }
         if ($outcome->decision->blocks()) {
             $event->setResponse($this->responses->create($request, $outcome->decision, $outcome->zone));
         } elseif ($outcome->decision->challenges()) {
@@ -102,7 +113,17 @@ final class AiGuardListener
     {
         $request = $event->getRequest();
         $record  = $request->attributes->get(self::PENDING_ATTRIBUTE);
+        $address = $request->attributes->get(self::RDNS_ATTRIBUTE);
         $request->attributes->remove(self::PENDING_ATTRIBUTE);
+        $request->attributes->remove(self::RDNS_ATTRIBUTE);
+        $verdict = $request->attributes->get(self::VERDICT_ATTRIBUTE);
+        if ($this->rdns instanceof RdnsCandidateCapture && is_string($address) && $verdict instanceof Verdict) {
+            try {
+                $this->rdns->capture($verdict, $address);
+            } catch (Throwable $exception) {
+                $this->logger->error('AI guard reverse-DNS candidate could not be written.', ['exception' => $exception::class]);
+            }
+        }
         if (!$record instanceof DecisionRecord) {
             return;
         }

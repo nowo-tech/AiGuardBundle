@@ -13,6 +13,7 @@ use Nowo\AiGuardBundle\Domain\Model\Purpose;
 use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 
 use function array_is_list;
+use function in_array;
 use function is_array;
 use function is_bool;
 use function is_string;
@@ -29,8 +30,9 @@ final class PackageCatalogData implements CatalogDataInterface
 
     /**
      * @param string|null $path catalog file; null = the file shipped by the package
+     * @param list<string> $formats range formats the host enabled (`catalog.formats`; `prefixes_json` always is)
      */
-    public function __construct(private readonly ?string $path = null)
+    public function __construct(private readonly ?string $path = null, private readonly array $formats = [RangeSource::PREFIXES_JSON])
     {
     }
 
@@ -60,7 +62,7 @@ final class PackageCatalogData implements CatalogDataInterface
     private function load(): array
     {
         // @igor-ignore - immutable package data, read once per process; it never holds request data.
-        return $this->loaded ??= self::map($this->read());
+        return $this->loaded ??= self::map($this->read(), $this->formats);
     }
 
     /**
@@ -83,12 +85,13 @@ final class PackageCatalogData implements CatalogDataInterface
      * Maps the raw data to entries.
      *
      * @param array<string, mixed> $data
+     * @param list<string> $formats range formats the host enabled besides `prefixes_json`
      *
      * @throws CatalogException `CATALOG_INVALID`
      *
      * @return array{version: string, entries: list<CatalogEntry>}
      */
-    public static function map(array $data): array
+    public static function map(array $data, array $formats = []): array
     {
         $groups = [];
         foreach (self::list($data['operators'] ?? null) as $operator) {
@@ -105,7 +108,8 @@ final class PackageCatalogData implements CatalogDataInterface
                 if (!str_starts_with($url, 'https://')) {
                     throw self::invalid();
                 }
-                $ranges[] = new RangeSource($url, self::string($range, 'format'));
+                $format   = self::string($range, 'format');
+                $ranges[] = new RangeSource($url, $format, $format === RangeSource::PREFIXES_JSON || in_array($format, $formats, true));
             }
             $purpose = Purpose::tryFrom(self::string($entry, 'purpose'));
             $control = $entry['control_token'] ?? null;

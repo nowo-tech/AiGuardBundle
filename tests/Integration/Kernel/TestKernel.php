@@ -15,6 +15,7 @@ use Nowo\AiGuardBundle\Tests\Fixtures\Host\KbController;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\PlainController;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\RecordingLogger;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\ThrowingConfigProvider;
+use Nowo\AiGuardBundle\Tests\Support\FakeResolver;
 use Nowo\AiGuardBundle\Tests\Support\RecordingActionLog;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
 use Nowo\AltchaTypeBundle\NowoAltchaTypeBundle;
@@ -171,6 +172,9 @@ final class TestKernel extends Kernel
         $container->register('test.throwing_config', ThrowingConfigProvider::class);
         $container->register('test.challenge_provider', FixedChallengeProvider::class);
         $container->setParameter('test.weak_secret', 'short');
+        $container->register('test.resolver', FakeResolver::class)
+            ->setArguments([['192.0.2.77' => ['crawl-7.crawl.finder.example'], '192.0.2.78' => ['spoof.example.test']], ['crawl-7.crawl.finder.example' => ['192.0.2.77']]])
+            ->setPublic(true);
         if ($this->feature('runtime')) {
             $container->register('test.runtime_store', InMemoryRuntimeSettingStore::class)->setArguments([new Reference('test.mock_clock')])->setPublic(true);
         }

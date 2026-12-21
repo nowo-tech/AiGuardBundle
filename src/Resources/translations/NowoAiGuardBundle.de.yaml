@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Einsprüche'
       settings: 'Einstellungen'
       catalog: 'Katalog'
+      simulator: 'Simulator'
     action:
       view: 'Ansehen'
       decisions: 'Entscheidungen'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Diese Einstellung ist schreibgeschützt.'
         invalid: 'Dieser Wert ist für diese Einstellung ungültig.'
         stale: 'Der Wert wurde inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es erneut.'
+    simulator:
+      title: 'Simulator'
+      intro: 'Zeigt, wie der KI-Wächter eine Anfrage einstufen und entscheiden würde. Es wird nichts gespeichert, kein Ereignis gesendet und kein Zähler geändert.'
+      submit: 'Simulieren'
+      result: 'Ergebnis'
+      not_classified: 'Nicht eingestuft: Der globale Modus oder die Zone ist aus, oder der Pfad ist ausgenommen.'
+      nothing_stored: 'Nur Simulation: Es wurde nichts gespeichert.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Client-Adresse'
+        method: 'Methode'
+        host: 'Host'
+        path: 'Pfad'
+        route: 'Routenname'
+        headers: 'Header'
+      help:
+        ua: 'Bis zu 512 Bytes, wie der Client ihn sendet.'
+        ip: 'IPv4- oder IPv6-Adresse; leer für eine unbekannte Adresse.'
+        path: 'Beginnt mit /; der Query-String wird ignoriert.'
+        route: 'Optional: der Routenname, den Zonen mit Routenmustern vergleichen.'
+        headers: 'Optional, ein „Name: Wert“ pro Zeile (höchstens 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Geben Sie eine IPv4- oder IPv6-Adresse ein.'
+        host: 'Geben Sie einen Hostnamen wie example.com ein.'
+        path: 'Geben Sie einen Pfad ein, der mit / beginnt (ohne Leerzeichen).'
+        route: 'Verwenden Sie Buchstaben, Ziffern, „.“, „_“ oder „-“.'
+        headers: 'Verwenden Sie ein „Name: Wert“ pro Zeile, höchstens 10, mit den genannten Header-Namen.'

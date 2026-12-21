@@ -14,6 +14,7 @@ final readonly class SourceStatus
 {
     /**
      * @param list<string> $entries entry ids using the source
+     * @param bool $supported whether its format is read (readable and enabled in `catalog.formats`)
      */
     public function __construct(
         public string $url,
@@ -23,6 +24,7 @@ final readonly class SourceStatus
         public int $networks,
         public ?CatalogState $lastState,
         public bool $stale,
+        public bool $supported = true,
     ) {
     }
 }

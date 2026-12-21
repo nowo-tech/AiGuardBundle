@@ -37,6 +37,9 @@ final class PurgeCommand extends Command
             return CommandExit::fail($io, $error);
         }
         $io->writeln(sprintf('Deleted %d decisions, %d aggregate rows, %d catalog states, %d allow entries, %d appeals; closed %d unanswered appeals.', $counts['decisions'], $counts['aggregates'], $counts['catalog_states'], $counts['allow_entries'], $counts['appeals'], $counts['appeals_expired']));
+        if ($counts['rdns_candidates'] + $counts['rdns_negatives'] > 0) {
+            $io->writeln(sprintf('Deleted %d reverse-DNS candidates and %d expired reverse-DNS negatives.', $counts['rdns_candidates'], $counts['rdns_negatives']));
+        }
 
         return CommandExit::OK;
     }

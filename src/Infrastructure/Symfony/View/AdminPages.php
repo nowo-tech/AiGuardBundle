@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Nowo\AiGuardBundle\Application\Admin\Overview;
 use Nowo\AiGuardBundle\Application\Catalog\SourceStatus;
-use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionPage;
 use Nowo\AiGuardBundle\Domain\Decision\StoredDecision;
 use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
@@ -57,7 +56,7 @@ final readonly class AdminPages
      * @param string|null $layout `ui.layout` (null: UiKit's admin layout)
      * @param bool $allowlist whether the allowlist page exists (`allowlist.database`)
      */
-    public function __construct(private UrlGeneratorInterface $urls, private ?string $layout = null, private bool $allowlist = false, private bool $appeals = false)
+    public function __construct(private UrlGeneratorInterface $urls, private ?string $layout = null, private bool $allowlist = false, private bool $appeals = false, private bool $simulator = false)
     {
     }
 
@@ -246,7 +245,7 @@ final readonly class AdminPages
                 'networks'    => $source->networks,
                 'last_sync'   => $source->lastState === null ? null : $source->lastState->status . ' · ' . self::date($source->lastState->checkedAt),
                 'error'       => $source->lastState?->errorCode,
-                'state'       => (new RangeSource($source->url, $source->format))->isSupported() ? ($source->stale ? 'stale' : 'fresh') : 'unsupported',
+                'state'       => $source->supported ? ($source->stale ? 'stale' : 'fresh') : 'unsupported',
             ];
         }
 
@@ -283,7 +282,8 @@ final readonly class AdminPages
         $tabs  = [AiGuardRouteLoader::OVERVIEW => 'overview', AiGuardRouteLoader::DECISIONS => 'decisions', AiGuardRouteLoader::ZONES => 'zones']
             + ($this->allowlist ? [AiGuardRouteLoader::ALLOWLIST => 'allowlist'] : [])
             + ($this->appeals ? [AiGuardRouteLoader::APPEALS => 'appeals'] : [])
-            + [AiGuardRouteLoader::SETTINGS => 'settings', AiGuardRouteLoader::CATALOG => 'catalog'];
+            + [AiGuardRouteLoader::SETTINGS => 'settings', AiGuardRouteLoader::CATALOG => 'catalog']
+            + ($this->simulator ? [AiGuardRouteLoader::SIMULATOR => 'simulator'] : []);
         foreach ($tabs as $route => $key) {
             $items[] = new AreaNavItem(self::label('ai_guard.admin.nav.' . $key), $this->urls->generate($route), $route === $current);
         }

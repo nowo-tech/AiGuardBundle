@@ -102,6 +102,7 @@ final class ContainerTest extends KernelTestCase
         self::assertInstanceOf(NullDecisionSink::class, $this->container()->get(DecisionSinkInterface::class));
         self::assertInstanceOf(DisabledRangesFetcher::class, $this->container()->get(RangesFetcherInterface::class));
         self::assertFalse($this->container()->has('nowo_ai_guard.connection'));
+        self::assertFalse($this->container()->has('Nowo\\AiGuardBundle\\Domain\\Port\\RdnsCandidateStoreInterface'));
         self::assertSame(200, $this->request('/kb/a', 'Mozilla/5.0', '203.0.113.9')->getStatusCode());
     }
 

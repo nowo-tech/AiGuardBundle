@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Apel·lacions'
       settings: 'Configuració'
       catalog: 'Catàleg'
+      simulator: 'Simulador'
     action:
       view: 'Veure'
       decisions: 'Decisions'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Aquest paràmetre és de només lectura.'
         invalid: 'Aquest valor no és vàlid per a aquest paràmetre.'
         stale: 'El valor ha canviat mentrestant. Torna a carregar la pàgina i torna-ho a provar.'
+    simulator:
+      title: 'Simulador'
+      intro: 'Comprova com classificaria i decidiria el guardià d''IA una petició. No es desa res, no s''envia cap esdeveniment i no canvia cap comptador.'
+      submit: 'Simula'
+      result: 'Resultat'
+      not_classified: 'Sense classificar: el mode global o la zona estan desactivats, o el camí està exempt.'
+      nothing_stored: 'Només simulació: no s''ha desat res.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Adreça del client'
+        method: 'Mètode'
+        host: 'Amfitrió'
+        path: 'Camí'
+        route: 'Nom de la ruta'
+        headers: 'Capçaleres'
+      help:
+        ua: 'Fins a 512 bytes, tal com l''envia el client.'
+        ip: 'Adreça IPv4 o IPv6; buida per a una adreça desconeguda.'
+        path: 'Comença per /; la cadena de consulta s''ignora.'
+        route: 'Opcional: el nom de ruta que les zones comparen amb patrons de ruta.'
+        headers: 'Opcional, un "Nom: valor" per línia (com a màxim 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Introdueix una adreça IPv4 o IPv6.'
+        host: 'Introdueix un nom d''amfitrió com example.com.'
+        path: 'Introdueix un camí que comenci per / (sense espais).'
+        route: 'Fes servir lletres, xifres, ".", "_" o "-".'
+        headers: 'Fes servir un "Nom: valor" per línia, com a màxim 10, amb els noms de capçalera indicats.'

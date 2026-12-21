@@ -9,6 +9,7 @@ use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\AppealAdminController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\AppealController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\ChallengeController;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\PolicyController;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\Controller\SimulatorController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -18,7 +19,7 @@ use Symfony\Component\Routing\RouteCollection;
  * catalog (0.2 S1); zones, zone, zone mode, settings, setting, and with `allowlist.database` the allowlist, new entry
  * and revoke (0.2 S2); the public challenge verify endpoint when a zone opted in to challenges (0.2 S3, also with
  * the pages off); with `appeals.enabled` the public appeal form and status page (0.2 S4, also with the pages off) and
- * the appeal queue, appeal and review routes. The change routes answer GET (the form page, or its fragment for the deferred dialog) and POST. Import it with `resource: . type: nowo_ai_guard` (docs/INSTALLATION.md); nothing is registered while
+ * the appeal queue, appeal and review routes; with `ui.simulator` the simulator (0.2.1). The change routes answer GET (the form page, or its fragment for the deferred dialog) and POST. Import it with `resource: . type: nowo_ai_guard` (docs/INSTALLATION.md); nothing is registered while
  * `ui.enabled` is false and no zone opted in to challenges.
  */
 final class AiGuardRouteLoader extends Loader
@@ -77,6 +78,9 @@ final class AiGuardRouteLoader extends Loader
     /** `GET {appeals.path}/{reference}/status` (public). */
     public const APPEAL_STATUS = 'nowo_ai_guard_appeal_status';
 
+    /** `GET|POST {prefix}/simulator` (0.2.1, `ui.simulator`). */
+    public const SIMULATOR = 'nowo_ai_guard_simulator';
+
     /** `POST challenge.path` (0.2 S3, public, when a zone opted in to challenges). */
     public const CHALLENGE = 'nowo_ai_guard_challenge';
 
@@ -88,8 +92,9 @@ final class AiGuardRouteLoader extends Loader
      * @param bool $allowlist whether the allowlist routes exist (`allowlist.database`)
      * @param string|null $challenge the verify path, null when no zone opted in to challenges
      * @param string|null $appeal the appeal path, null while `appeals.enabled` is false
+     * @param bool $simulator whether the simulator route exists (`ui.simulator`)
      */
-    public function __construct(private readonly ?string $prefix = null, ?string $env = null, private readonly bool $allowlist = false, private readonly ?string $challenge = null, private readonly ?string $appeal = null)
+    public function __construct(private readonly ?string $prefix = null, ?string $env = null, private readonly bool $allowlist = false, private readonly ?string $challenge = null, private readonly ?string $appeal = null, private readonly bool $simulator = false)
     {
         parent::__construct($env);
     }
@@ -128,6 +133,9 @@ final class AiGuardRouteLoader extends Loader
             $routes->add(self::ALLOWLIST, new Route($this->prefix . '/allowlist', ['_controller' => $policy . 'allowlist'], [], [], '', [], ['GET', 'HEAD']));
             $routes->add(self::ALLOW_NEW, new Route($this->prefix . '/allowlist/new', ['_controller' => $policy . 'allowNew'], [], [], '', [], ['GET', 'HEAD', 'POST']));
             $routes->add(self::ALLOW_REVOKE, new Route($this->prefix . '/allowlist/{id}/revoke', ['_controller' => $policy . 'allowRevoke'], ['id' => self::UUID], [], '', [], ['GET', 'HEAD', 'POST']));
+        }
+        if ($this->simulator) {
+            $routes->add(self::SIMULATOR, new Route($this->prefix . '/simulator', ['_controller' => SimulatorController::class . '::simulate'], [], [], '', [], ['GET', 'HEAD', 'POST']));
         }
         if ($this->appeal !== null) {
             $admin = AppealAdminController::class . '::';

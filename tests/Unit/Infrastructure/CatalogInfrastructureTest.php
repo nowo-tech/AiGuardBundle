@@ -145,6 +145,8 @@ final class CatalogInfrastructureTest extends TestCase
         yield 'source not object' => ['{"format": 1, "sources": [1]}'];
         yield 'bad date' => ['{"format": 1, "sources": [{"url": "u", "format": "f", "fetched_at": "x", "hash": "h", "prefixes": []}]}'];
         yield 'bad prefix' => ['{"format": 1, "sources": [{"url": "u", "format": "f", "fetched_at": "2026-12-17T10:00:00+00:00", "hash": "h", "prefixes": ["nope"]}]}'];
+        yield 'verification times not a map' => ['{"format": 1, "sources": [{"url": "rdns:a", "format": "rdns", "fetched_at": "2026-12-17T10:00:00+00:00", "hash": "h", "prefixes": [], "verified_at": 1}]}'];
+        yield 'verification time not a number' => ['{"format": 1, "sources": [{"url": "rdns:a", "format": "rdns", "fetched_at": "2026-12-17T10:00:00+00:00", "hash": "h", "prefixes": [], "verified_at": {"192.0.2.1": "x"}}]}'];
         yield 'prefix not string' => ['{"format": 1, "sources": [{"url": "u", "format": "f", "fetched_at": "2026-12-17T10:00:00+00:00", "hash": "h", "prefixes": [1]}]}'];
     }
 

@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Apelaciones'
       settings: 'Ajustes'
       catalog: 'Catálogo'
+      simulator: 'Simulador'
     action:
       view: 'Ver'
       decisions: 'Decisiones'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Este ajuste es de solo lectura.'
         invalid: 'Este valor no es válido para este ajuste.'
         stale: 'El valor ha cambiado entretanto. Recarga la página y vuelve a intentarlo.'
+    simulator:
+      title: 'Simulador'
+      intro: 'Comprueba cómo clasificaría y decidiría el guardián de IA una petición. No se guarda nada, no se envía ningún evento y no cambia ningún contador.'
+      submit: 'Simular'
+      result: 'Resultado'
+      not_classified: 'Sin clasificar: el modo global o la zona están desactivados, o la ruta está exenta.'
+      nothing_stored: 'Solo simulación: no se ha guardado nada.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Dirección del cliente'
+        method: 'Método'
+        host: 'Host'
+        path: 'Ruta'
+        route: 'Nombre de la ruta'
+        headers: 'Cabeceras'
+      help:
+        ua: 'Hasta 512 bytes, tal como lo envía el cliente.'
+        ip: 'Dirección IPv4 o IPv6; vacía para una dirección desconocida.'
+        path: 'Empieza por /; se ignora la cadena de consulta.'
+        route: 'Opcional: el nombre de ruta que las zonas comparan con patrones de ruta.'
+        headers: 'Opcional, un "Nombre: valor" por línea (como máximo 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Introduce una dirección IPv4 o IPv6.'
+        host: 'Introduce un nombre de host como example.com.'
+        path: 'Introduce una ruta que empiece por / (sin espacios).'
+        route: 'Usa letras, dígitos, ".", "_" o "-".'
+        headers: 'Usa un "Nombre: valor" por línea, como máximo 10, con los nombres de cabecera indicados.'

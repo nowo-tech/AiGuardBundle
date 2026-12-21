@@ -24,6 +24,8 @@ use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardAppeal;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardCatalogState;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardDailyStat;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardDecision;
+use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardRdnsCandidate;
+use Nowo\AiGuardBundle\Infrastructure\Doctrine\Entity\AiGuardRdnsNegative;
 use Nowo\AiGuardBundle\Infrastructure\Doctrine\SchemaMetadataListener;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGuardZonePass;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\PlainController;
@@ -73,7 +75,7 @@ final class PersistenceEdgesTest extends TestCase
     #[Test]
     public function readOnlyEntitiesCarryTheirValues(): void
     {
-        foreach ([AiGuardDecision::class, AiGuardDailyStat::class, AiGuardCatalogState::class, AiGuardAllowEntry::class, AiGuardAppeal::class] as $class) {
+        foreach ([AiGuardDecision::class, AiGuardDailyStat::class, AiGuardCatalogState::class, AiGuardAllowEntry::class, AiGuardAppeal::class, AiGuardRdnsCandidate::class, AiGuardRdnsNegative::class] as $class) {
             $reflection = new ReflectionClass($class);
             $arguments  = [];
             foreach ($reflection->getConstructor()?->getParameters() ?? [] as $parameter) {
@@ -86,7 +88,17 @@ final class PersistenceEdgesTest extends TestCase
                 };
             }
             $entity = $reflection->newInstanceArgs($arguments);
-            self::assertSame($entity instanceof AiGuardDailyStat ? 'day' : 'id', $entity instanceof AiGuardDailyStat ? $entity->day : $entity->id);
+            self::assertSame(match (true) {
+                $entity instanceof AiGuardDailyStat     => 'day',
+                $entity instanceof AiGuardRdnsCandidate => 'entryId',
+                $entity instanceof AiGuardRdnsNegative  => 'addrHash',
+                default                                 => 'id',
+            }, match (true) {
+                $entity instanceof AiGuardDailyStat     => $entity->day,
+                $entity instanceof AiGuardRdnsCandidate => $entity->entryId,
+                $entity instanceof AiGuardRdnsNegative  => $entity->addrHash,
+                default                                 => $entity->id,
+            });
         }
     }
 

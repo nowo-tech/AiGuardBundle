@@ -6,6 +6,7 @@ namespace Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection;
 
 use BackedEnum;
 use InvalidArgumentException;
+use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
 use Nowo\AiGuardBundle\Domain\Model\Action;
 use Nowo\AiGuardBundle\Domain\Model\Band;
 use Nowo\AiGuardBundle\Domain\Model\Mode;
@@ -20,12 +21,16 @@ use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
+use function count;
+use function filter_var;
 use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
 use function preg_match;
 use function sprintf;
+
+use const FILTER_VALIDATE_IP;
 
 /**
  * The strict configuration tree of `nowo_ai_guard` (contract sections 10, 13, 15, 17; REQ-SF-006). Unknown keys fail
@@ -95,6 +100,7 @@ final class ConfigurationTree
         self::ui($children);
         self::challenge($children);
         self::appeals($children);
+        self::rdns($children);
         $children
             ->arrayNode('audit')
                 ->info('Audit trail of policy changes (0.2 S2).')
@@ -123,6 +129,10 @@ final class ConfigurationTree
             ->validate()
                 ->ifTrue(static fn (mixed $config): bool => is_array($config) && self::challengeZones($config) !== [] && (!is_array($config['challenge'] ?? null) || !is_string($config['challenge']['secret'] ?? null) || $config['challenge']['secret'] === ''))
                 ->thenInvalid('nowo_ai_guard.challenge.secret: a zone enables challenge, so set challenge.secret (env-only, at least 32 random bytes) to sign the passes.')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['rdns'] ?? null) && ($config['rdns']['enabled'] ?? false) === true && is_array($config['decisions'] ?? null) && ($config['decisions']['store'] ?? null) === 'none')
+                ->thenInvalid('nowo_ai_guard.rdns.enabled: the reverse-DNS candidates live in the bundle\'s tables, so keep decisions.store: dbal.')
             ->end()
             ->validate()
                 ->ifTrue(static fn (mixed $config): bool => is_array($config) && self::appealsEnabled($config) && (!is_array($config['allowlist'] ?? null) || ($config['allowlist']['database'] ?? false) !== true))
@@ -350,6 +360,11 @@ final class ConfigurationTree
                     ->scalarNode('snapshot_path')->info('Accepted vendor ranges (one file per node).')->defaultValue('%kernel.project_dir%/var/ai_guard/ranges.json')->end()
                     ->integerNode('max_age_days')->info('Ranges older than this cannot prove a spoof.')->min(1)->max(90)->defaultValue(14)->end()
                     ->integerNode('refresh_seconds')->info('How often a worker checks the ranges file stamp.')->min(1)->max(300)->defaultValue(5)->end()
+                    ->arrayNode('formats')
+                        ->info('0.2.1: range formats fetched and read (prefixes_json always is; add sail_toml or cidr_text to read those sources).')
+                        ->enumPrototype()->values(RangeSource::READABLE)->end()
+                        ->defaultValue([RangeSource::PREFIXES_JSON])
+                    ->end()
                     ->arrayNode('outbound')
                         ->addDefaultsIfNotSet()
                         ->children()
@@ -436,6 +451,7 @@ final class ConfigurationTree
                     ->end()
                     ->scalarNode('layout')->info('Twig layout of the pages (null: nowo_ui_kit.layouts.admin).')->defaultNull()->end()
                     ->integerNode('per_page')->min(5)->max(200)->defaultValue(25)->end()
+                    ->booleanNode('simulator')->info('0.2.1: the simulator page (what a User-Agent, address and path would get; needs security.manage_roles, stores nothing).')->defaultFalse()->end()
                 ->end()
             ->end()
             ->arrayNode('security')
@@ -540,6 +556,40 @@ final class ConfigurationTree
                             ->integerNode('status_per_prefix')->info('Status page views per client network.')->min(1)->max(10_000)->defaultValue(60)->end()
                             ->scalarNode('cache_pool')->info('PSR-6 pool of the counters: shared by every node in production, and one that drops expired items (Redis, APCu), not a filesystem pool.')->cannotBeEmpty()->defaultValue('cache.app')->end()
                         ->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `rdns` (0.2.1): reverse-DNS verification of catalog entries with DNS suffixes and no range feed, in the sync and
+     * the verify command only.
+     */
+    private static function rdns(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('rdns')
+                ->info('0.2.1: verify claims of entries with DNS suffixes and no range feed by FCrDNS, in the sync and nowo:ai-guard:rdns:verify only (never on the request path).')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->defaultFalse()->end()
+                    ->integerNode('max_candidates')->info('Most candidate addresses kept (the oldest are dropped).')->min(1)->max(100_000)->defaultValue(5000)->end()
+                    ->integerNode('max_candidates_per_network')->info('Most candidates of one entry from one IPv4 /24 or IPv6 /64 (one network cannot evict the others).')->min(1)->max(100)->defaultValue(4)->end()
+                    ->integerNode('candidate_ttl')->info('Seconds a raw candidate address is kept (at most 24 h).')->min(60)->max(86_400)->defaultValue(86_400)->end()
+                    ->integerNode('positive_ttl')->info('Seconds a verified address counts.')->min(3600)->max(2_592_000)->defaultValue(604_800)->end()
+                    ->integerNode('negative_ttl')->info('Seconds a failed address (kept as a keyed hash) is not looked up again.')->min(60)->max(86_400)->defaultValue(3600)->end()
+                    ->floatNode('lookup_timeout')->info('Seconds one DNS lookup may take.')->min(0.1)->max(5.0)->defaultValue(1.0)->end()
+                    ->integerNode('max_lookups')->info('DNS queries per run (a PTR is one, a forward check two: A and AAAA; at least one full check).')->min(3)->max(10_000)->defaultValue(500)->end()
+                    ->integerNode('run_budget')->info('Seconds one run may take.')->min(1)->max(600)->defaultValue(60)->end()
+                    ->integerNode('max_verified_per_entry')->info('Most verified addresses per entry (the newest are kept).')->min(1)->max(10_000)->defaultValue(1000)->end()
+                    ->scalarNode('resolver')->info('Service id of a ReverseDnsResolverInterface (default: the built-in UDP / TCP client).')->defaultNull()->end()
+                    ->arrayNode('nameservers')
+                        ->info('Env-only. IP addresses of the resolvers asked (at most 3; empty: the nameserver lines of /etc/resolv.conf).')
+                        ->scalarPrototype()
+                            ->validate()->ifTrue(static fn (mixed $ip): bool => !is_string($ip) || filter_var($ip, FILTER_VALIDATE_IP) === false)->thenInvalid('nowo_ai_guard.rdns.nameservers: an IP address, got %s.')->end()
+                        ->end()
+                        ->defaultValue([])
+                        ->validate()->ifTrue(static fn (array $servers): bool => count($servers) > 3)->thenInvalid('nowo_ai_guard.rdns.nameservers: at most 3 resolvers.')->end()
                     ->end()
                 ->end()
             ->end();

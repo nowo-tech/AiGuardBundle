@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Recursos'
       settings: 'Definições'
       catalog: 'Catálogo'
+      simulator: 'Simulador'
     action:
       view: 'Ver'
       decisions: 'Decisões'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Esta definição é só de leitura.'
         invalid: 'Este valor não é válido para esta definição.'
         stale: 'O valor mudou entretanto. Recarregue a página e tente novamente.'
+    simulator:
+      title: 'Simulador'
+      intro: 'Veja como o guardião de IA classificaria e decidiria um pedido. Nada é guardado, nenhum evento é enviado e nenhum contador muda.'
+      submit: 'Simular'
+      result: 'Resultado'
+      not_classified: 'Não classificado: o modo global ou a zona estão desligados, ou o caminho está isento.'
+      nothing_stored: 'Apenas simulação: nada foi guardado.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Endereço do cliente'
+        method: 'Método'
+        host: 'Anfitrião'
+        path: 'Caminho'
+        route: 'Nome da rota'
+        headers: 'Cabeçalhos'
+      help:
+        ua: 'Até 512 bytes, tal como o cliente o envia.'
+        ip: 'Endereço IPv4 ou IPv6; vazio para um endereço desconhecido.'
+        path: 'Começa por /; a query string é ignorada.'
+        route: 'Opcional: o nome da rota que as zonas comparam com padrões de rota.'
+        headers: 'Opcional, um "Nome: valor" por linha (no máximo 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Introduza um endereço IPv4 ou IPv6.'
+        host: 'Introduza um nome de anfitrião como example.com.'
+        path: 'Introduza um caminho que comece por / (sem espaços).'
+        route: 'Use letras, dígitos, ".", "_" ou "-".'
+        headers: 'Use um "Nome: valor" por linha, no máximo 10, com os nomes de cabeçalho indicados.'

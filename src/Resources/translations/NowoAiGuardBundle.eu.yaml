@@ -51,6 +51,7 @@ ai_guard:
       appeals: 'Helegiteak'
       settings: 'Ezarpenak'
       catalog: 'Katalogoa'
+      simulator: 'Simulagailua'
     action:
       view: 'Ikusi'
       decisions: 'Erabakiak'
@@ -302,3 +303,30 @@ ai_guard:
         read_only: 'Ezarpen hau irakurtzeko soilik da.'
         invalid: 'Balio hau ez da baliozkoa ezarpen honetarako.'
         stale: 'Balioa aldatu egin da bitartean. Kargatu berriro orria eta saiatu berriro.'
+    simulator:
+      title: 'Simulagailua'
+      intro: 'Ikusi AA zaindariak eskaera bat nola sailkatu eta erabakiko lukeen. Ez da ezer gordetzen, ez da gertaerarik bidaltzen eta ez da kontagailurik aldatzen.'
+      submit: 'Simulatu'
+      result: 'Emaitza'
+      not_classified: 'Sailkatu gabe: modu globala edo zona desaktibatuta daude, edo bidea salbuetsita dago.'
+      nothing_stored: 'Simulazioa soilik: ez da ezer gorde.'
+      field:
+        ua: 'User-Agent'
+        ip: 'Bezeroaren helbidea'
+        method: 'Metodoa'
+        host: 'Ostalaria'
+        path: 'Bidea'
+        route: 'Ibilbidearen izena'
+        headers: 'Goiburuak'
+      help:
+        ua: 'Gehienez 512 byte, bezeroak bidaltzen duen bezala.'
+        ip: 'IPv4 edo IPv6 helbidea; hutsik helbide ezezagun baterako.'
+        path: '/ ikurrarekin hasten da; kontsulta-katea ez da kontuan hartzen.'
+        route: 'Aukerakoa: zonek ibilbide-ereduekin alderatzen duten ibilbidearen izena.'
+        headers: 'Aukerakoa, "Izena: balioa" bat lerro bakoitzeko (gehienez 10): accept, accept-language, accept-encoding, sec-fetch-mode, sec-fetch-site, sec-fetch-dest, sec-ch-ua, signature-agent, signature-input, from.'
+      error:
+        ip: 'Idatzi IPv4 edo IPv6 helbide bat.'
+        host: 'Idatzi example.com bezalako ostalari-izen bat.'
+        path: 'Idatzi / ikurrarekin hasten den bide bat (zuriunerik gabe).'
+        route: 'Erabili letrak, zenbakiak, ".", "_" edo "-".'
+        headers: 'Erabili "Izena: balioa" bat lerro bakoitzeko, gehienez 10, adierazitako goiburu-izenekin.'

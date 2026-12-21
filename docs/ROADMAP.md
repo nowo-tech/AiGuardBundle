@@ -28,8 +28,10 @@ events; tenant and settings ports; console.
   evidence-only verdicts instead of `log` (built: 0.2 S3).
 - Appeals: a form on the 403 and challenge pages carrying the decision reference, reviewed by instance admins;
   an approval can add an allow entry (built: 0.2 S4).
-- Reverse-DNS verification for operators that publish no ranges (in the sync, never on the request path).
-- More range feed formats.
+- Reverse-DNS verification for operators that publish no ranges (in the sync, never on the request path) (built:
+  0.2.1).
+- More range feed formats: `sail_toml` and `cidr_text` (built: 0.2.1).
+- A simulator page: what a request would be classified and decided as, without side effects (built: 0.2.1).
 - Audit trail of policy changes when policy can be managed at runtime.
 
 ## 0.3.0: agents

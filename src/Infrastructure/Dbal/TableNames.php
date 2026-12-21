@@ -19,6 +19,10 @@ final readonly class TableNames
 
     public const APPEAL = 'ai_guard_appeal';
 
+    public const RDNS_CANDIDATE = 'ai_guard_rdns_candidate';
+
+    public const RDNS_NEGATIVE = 'ai_guard_rdns_negative';
+
     /**
      * Creates the table names.
      */
@@ -64,5 +68,21 @@ final readonly class TableNames
     public function appeal(): string
     {
         return $this->prefix . self::APPEAL;
+    }
+
+    /**
+     * Reverse-DNS candidates (0.2.1).
+     */
+    public function rdnsCandidate(): string
+    {
+        return $this->prefix . self::RDNS_CANDIDATE;
+    }
+
+    /**
+     * Keyed hashes of addresses that failed the reverse-DNS check (0.2.1).
+     */
+    public function rdnsNegative(): string
+    {
+        return $this->prefix . self::RDNS_NEGATIVE;
     }
 }
