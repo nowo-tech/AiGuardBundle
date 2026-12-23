@@ -1034,7 +1034,7 @@
             "dist": {
                 "type": "path",
                 "url": "/var/ai-guard-bundle",
-                "reference": "505e8b49163eea45606dc4063126a943905da845"
+                "reference": "aab9dbd653c00b5e33c674032a3c49bd4d84b3fd"
             },
             "require": {
                 "doctrine/dbal": "^3.8.2 || ^4.0",
@@ -1069,13 +1069,15 @@
                 "twig/string-extra": "^3.21"
             },
             "conflict": {
+                "nowo-tech/altcha-type-bundle": "<1.5.2",
                 "nowo-tech/form-kit-bundle": "<2.25.3",
                 "nowo-tech/ui-kit-bundle": "<2.88.1"
             },
             "require-dev": {
                 "deptrac/deptrac": "^4.7.2",
                 "friendsofphp/php-cs-fixer": "^3.95",
-                "igor-php/igor-php": "^0.11 || ^0.12",
+                "igor-php/igor-php": "^0.11 || ^0.12 || ^0.13",
+                "nowo-tech/altcha-type-bundle": "^1.5.2",
                 "nowo-tech/audit-kit-bundle": "^2.5",
                 "nowo-tech/form-kit-bundle": "^2.25.3",
                 "nowo-tech/phpstan-frankenphp": "^1.4",
@@ -1091,6 +1093,7 @@
                 "symfony/messenger": "^7.4 || ^8.0",
                 "symfony/phpunit-bridge": "^7.4 || ^8.0",
                 "symfony/process": "^7.4 || ^8.0",
+                "symfony/rate-limiter": "^7.4 || ^8.0",
                 "symfony/security-bundle": "^7.4 || ^8.0",
                 "symfony/security-csrf": "^7.4 || ^8.0",
                 "symfony/translation": "^7.4 || ^8.0",
@@ -1098,11 +1101,14 @@
                 "symfony/yaml": "^7.4.12 || ^8.0.12"
             },
             "suggest": {
+                "nowo-tech/altcha-type-bundle": "Required by the challenge action (zones.*.challenge.enabled) with the default provider: the proof-of-work widget and its single-use verification (^1.5.2)",
+                "nowo-tech/audit-kit-bundle": "Records policy changes (allow entries, zone modes, settings) in its action log (audit.auditkit)",
                 "nowo-tech/form-kit-bundle": "Required by the admin pages (ui.enabled): the filter form (^2.25.3)",
                 "nowo-tech/ui-kit-bundle": "Required by the admin pages (ui.enabled): page scaffolds and theme (^2.88.1)",
                 "symfony/form": "Required by the admin pages (ui.enabled)",
                 "symfony/messenger": "decisions.transport: messenger, route Nowo\\AiGuardBundle\\Bridge\\Messenger\\RecordAiGuardDecision to an async transport",
-                "symfony/scheduler": "Schedule nowo:ai-guard:catalog:sync and nowo:ai-guard:purge (or use cron)",
+                "symfony/rate-limiter": "Required by the challenge action: the verify endpoint is rate-limited per client network",
+                "symfony/scheduler": "Schedule nowo:ai-guard:catalog:sync, nowo:ai-guard:purge and nowo:ai-guard:allowlist:compile (or use cron)",
                 "symfony/security-bundle": "Required by the admin pages (ui.enabled) unless security.allow_unauthenticated",
                 "symfony/security-csrf": "Required by the admin pages (ui.enabled)",
                 "symfony/translation": "Translated blocked page (10 locales shipped)",
@@ -5762,16 +5768,16 @@
         },
         {
             "name": "twig/twig",
-            "version": "v3.31.1",
+            "version": "v3.32.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/twigphp/Twig.git",
-                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132"
+                "reference": "8e37d923b298a6a82023b741ec49db46bf443689"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/twigphp/Twig/zipball/6f6ec372231b53d1d564567a78beb8844cafa132",
-                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132",
+                "url": "https://api.github.com/repos/twigphp/Twig/zipball/8e37d923b298a6a82023b741ec49db46bf443689",
+                "reference": "8e37d923b298a6a82023b741ec49db46bf443689",
                 "shasum": ""
             },
             "require": {
@@ -5826,7 +5832,7 @@
             ],
             "support": {
                 "issues": "https://github.com/twigphp/Twig/issues",
-                "source": "https://github.com/twigphp/Twig/tree/v3.31.1"
+                "source": "https://github.com/twigphp/Twig/tree/v3.32.1"
             },
             "funding": [
                 {
@@ -5838,8 +5844,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-24T12:48:40+00:00",
-            "published-time": "2026-11-24T12:48:53+00:00"
+            "time": "2026-12-21T07:59:46+00:00",
+            "published-time": "2026-12-21T08:00:16+00:00"
         }
     ],
     "packages-dev": [
