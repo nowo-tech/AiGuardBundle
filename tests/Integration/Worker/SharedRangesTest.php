@@ -89,9 +89,10 @@ final class SharedRangesTest extends KernelTestCase
             self::assertNotSame(0, $code, $out);
             self::assertStringContainsString('SNAPSHOT_EMPTY', $out);
 
-            // A full refresh on pod A reaches pod B on its next check.
-            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync');
+            // A full refresh on pod A reaches pod B on its next check (--allow-partial is harmless here, and warns).
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--allow-partial' => true]);
             self::assertSame(0, $code, $out);
+            self::assertStringContainsString('one-shot operator action', $out);
             $clockB->sleep(6);
             $second = $b->current();
             self::assertNotSame($first, $second);

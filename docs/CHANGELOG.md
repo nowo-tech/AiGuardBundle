@@ -29,8 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   A complete full sync (every feed answered) also republishes when the data was evicted while its marker remains.
   `catalog:status` prints the shared state (`ok`, `partial`, `empty`, `marker_missing`, `lost`, `refused`,
   `secret_invalid`) and exits 1 unless it is `ok`. New port `SharedRangesStoreInterface`.
-- `catalog:sync --allow-partial` (opt-in, full sync only): over an empty shared store, publishes the vendors whose feed
-  answered when another is down, with a `SNAPSHOT_PARTIAL` warning; the missing vendors stay `declared_bot`.
+- `catalog:sync --allow-partial` (opt-in, one-shot operator action, full sync only): over a genuinely empty shared
+  store (no data, no marker; never a lost or refused copy), publishes the vendors whose feed answered when another is
+  down, with a `SNAPSHOT_PARTIAL` warning; the missing vendors stay `declared_bot`. Not for the scheduled CronJob.
 - A signing secret (or previous secret) under 16 bytes fails the container build when it is a literal; from the
   environment it makes the store unusable (`STORE_SECRET_INVALID`: catalog without ranges, `catalog:status`
   `secret_invalid`) instead of failing every guarded request. The HMAC key is derived from the secret with the

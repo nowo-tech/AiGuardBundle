@@ -160,6 +160,39 @@ final class SharedStoreWritersTest extends TestCase
     }
 
     #[Test]
+    public function allowPartialNeverReplacesALostOrRefusedCopy(): void
+    {
+        $oneDown = new FakeFetcher([Make::TRAIN_URL => FakeFetcher::body(['192.0.2.0/24']), Make::SEARCH_URL => FakeFetcher::body(['198.51.100.0/24'])]);
+        $setups  = [
+            'lost' => function (): void {
+                $this->store->save(Make::ranges());
+                $this->pool->deleteItem(self::DATA_KEY);
+            },
+            'refused' => function (): void {
+                (new CacheRangesStore($this->pool, str_repeat('a', 32)))->save(Make::ranges());
+            },
+        ];
+        foreach ($setups as $state => $setup) {
+            $this->pool->clear();
+            $setup();
+            $before = $this->pool->getItem(self::DATA_KEY)->get();
+            self::assertSame($state, $this->catalogStatus()->sharedState());
+            try {
+                $this->sync($oneDown)->sync(allowPartial: true);
+                self::fail('Expected SNAPSHOT_EMPTY: ' . $state);
+            } catch (CatalogException $exception) {
+                self::assertSame(RangesBase::EMPTY, $exception->errorCode(), $state . ': the same refusal as without the flag');
+            }
+            self::assertSame($before, $this->pool->getItem(self::DATA_KEY)->get(), $state . ': nothing published');
+            self::assertSame($state, $this->catalogStatus()->sharedState());
+
+            // Only a complete full sync republishes there.
+            self::assertFalse($this->sync($this->complete())->sync(allowPartial: true)->hasFailures());
+            self::assertCount(3, $this->store->load(), $state);
+        }
+    }
+
+    #[Test]
     public function theReverseDnsRunNeverPublishesOnlyItsAddresses(): void
     {
         $this->candidate('192.0.2.1');

@@ -54,6 +54,9 @@ final class CatalogSyncCommand extends Command
 
             return CommandExit::INVALID;
         }
+        if ($partial) {
+            $io->warning('--allow-partial is a one-shot operator action for an empty shared store: never put it in the scheduled CronJob.');
+        }
         try {
             $report = $this->sync->sync(is_string($source) ? $source : null, $dryRun, $partial);
         } catch (Throwable $error) {

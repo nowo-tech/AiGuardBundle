@@ -344,7 +344,10 @@ nowo_ai_guard:
 - **A feed is down while the pool is empty** (opt-in escape hatch): `catalog:sync --allow-partial` (full sync only)
   publishes the vendors whose feed answered and logs a warning (`SNAPSHOT_PARTIAL`); the vendors whose feed failed
   have no ranges, so their claims stay `declared_bot` (never `verified_bot`, never `spoofed_bot`) and status shows
-  `partial` until a sync fetches them. Without the option such a sync refuses.
+  `partial` until a sync fetches them. It applies only to a genuinely empty store (status `empty`: no data, no
+  marker); over a `lost` or `refused` copy it refuses like a sync without it, and only a complete full sync
+  republishes. It is a **one-shot operator action**: run it by hand, never in the scheduled CronJob (the command
+  prints that warning). Without the option such a sync refuses.
 - **Two refreshers at once** each write a complete value (data, then marker); the last data write is what every pod
   reads, never a mix. As with the file, the two runs do not merge: a `--source` sync or a reverse-DNS run at the same
   time as a full sync can lose the other run's update until the next run. The reverse-DNS `flock` (below) is per pod
