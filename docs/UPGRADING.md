@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [Unreleased](#unreleased)
 - [To 0.2.1](#to-021)
   - [Reverse-DNS tables](#reverse-dns-tables)
   - [Range formats](#range-formats)
@@ -19,6 +20,39 @@
   - [Tables](#tables)
   - [Configuration](#configuration)
   - [Breaking changes](#breaking-changes)
+
+## Unreleased
+
+Nothing to change: `catalog.store` defaults to `file`, which behaves as before. To share the ranges across pods
+(Kubernetes without a shared volume), define a cache pool every pod reaches and set:
+
+```yaml
+nowo_ai_guard:
+    catalog:
+        store: cache
+        cache_pool: cache.ai_guard   # e.g. framework.cache.pools.cache.ai_guard on Redis, without default_lifetime
+```
+
+Then run one refresher instead of one per node: `nowo:ai-guard:catalog:sync` (and `nowo:ai-guard:rdns:verify` after
+it, sequentially) in one CronJob with `concurrencyPolicy: Forbid`; the reverse-DNS run lock is still a file on the
+node and does not span pods. The first sync after the switch must be a **full** sync whose feeds all succeed (the pool
+starts empty; `--source`, `catalog:import` and the reverse-DNS run refuse with `SNAPSHOT_EMPTY` until then); before it,
+pods serve the catalog without ranges, as on a fresh install. The old `ranges.json` files are no longer read and can be
+deleted.
+
+The shared value is signed with `catalog.cache_secret` (default `kernel.secret`, at least 16 bytes: set
+`cache_secret` if your `kernel.secret` is shorter). Give the pool a dedicated Redis database or ACL user with
+`maxmemory-policy noeviction` and no `default_lifetime` (see CONFIGURATION, "Ranges shared across pods").
+
+For every store, a stored ranges document is now checked like a feed: a network broader than /8 (IPv4) or /16 (IPv6)
+refuses it, and sources that are no longer in the catalog are dropped when it is read. A refused `ranges.json` (file
+store) keeps each worker on its last good snapshot, and `catalog:sync` then fails with `SNAPSHOT_UNREADABLE` (it does
+not overwrite a file it cannot read): delete the file and run a full sync. With the shared store a full sync replaces
+a refused value.
+
+With `catalog.store: cache`, a `cache_secret` (or `kernel.secret`) or a `cache_previous_secrets` entry shorter than 16
+bytes fails the container build when it is a literal; one from the environment makes every pod serve the catalog
+without ranges and `catalog:status` exit 1 (`secret_invalid`) instead of failing requests.
 
 ## To 0.2.1
 

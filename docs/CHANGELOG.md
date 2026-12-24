@@ -7,6 +7,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Ranges shared across pods** (Beacon spec 298, Kubernetes; owner decision D-20261224-08): `catalog.store: cache`
+  keeps the accepted vendor ranges in a shared PSR-6 cache pool (`catalog.cache_pool`, e.g. a Redis pool;
+  `catalog.cache_key`, default `nowo_ai_guard.ranges`) instead of one `ranges.json` per node. The refresh writes one item
+  with a generation (`<unix microseconds>-<content hash>`) and the whole document, then a small generation marker; each
+  pod keeps its own compiled snapshot, reads the marker at most every `catalog.refresh_seconds` and recompiles when
+  it changed. An unreachable (or emptied) pool keeps each pod's last good copy and logs a warning with the error code
+  and exception class only; a pod that never read a generation serves the catalog without ranges, as with a missing
+  file. `catalog.store: file` (the default) is unchanged. New `Infrastructure\Catalog\CacheRangesStore`, and
+  `RangesJsonCodec` (the JSON document, now shared by both stores). New runtime requirement `psr/cache` (already
+  installed through `symfony/framework-bundle`).
+- Shared value trust: every value is signed (HMAC-SHA256 over generation and document, `catalog.cache_secret`, default
+  `kernel.secret`, at least 16 bytes; `catalog.cache_previous_secrets` for a rotation) and bounded
+  (`catalog.cache_max_bytes`, default 2 MiB, checked before decoding). A stored value (shared or file) holding a
+  network broader than /8 (IPv4) or /16 (IPv6) is refused, and sources outside the catalog are dropped.
+- No partial publish over a lost shared copy: data missing while its marker remains is `SNAPSHOT_UNAVAILABLE` for
+  every writer; over an empty shared store `catalog:sync --source`, `catalog:import`, the reverse-DNS run and a full
+  sync with a failed feed refuse with the new code `SNAPSHOT_EMPTY`, and only a complete full sync publishes.
+  A complete full sync (every feed answered) also republishes when the data was evicted while its marker remains.
+  `catalog:status` prints the shared state (`ok`, `partial`, `empty`, `marker_missing`, `lost`, `refused`,
+  `secret_invalid`) and exits 1 unless it is `ok`. New port `SharedRangesStoreInterface`.
+- `catalog:sync --allow-partial` (opt-in, one-shot operator action, full sync only): over a genuinely empty shared
+  store (no data, no marker; never a lost or refused copy), publishes the vendors whose feed answered when another is
+  down, with a `SNAPSHOT_PARTIAL` warning; the missing vendors stay `declared_bot`. Not for the scheduled CronJob.
+- A signing secret (or previous secret) under 16 bytes fails the container build when it is a literal; from the
+  environment it makes the store unusable (`STORE_SECRET_INVALID`: catalog without ranges, `catalog:status`
+  `secret_invalid`) instead of failing every guarded request. The HMAC key is derived from the secret with the
+  label `nowo_ai_guard.ranges.v1`. Memcached is not a supported shared pool (LRU eviction).
+
+### Documentation
+
+- CONFIGURATION: what the catalog without ranges means (spoof detection fails open, verification fails closed), and
+  the shared ranges section (pool isolation, unsupported eviction policies and lifetimes, secret rotation, one
+  CronJob with `concurrencyPolicy: Forbid`: the reverse-DNS lock is per node). `max_age_days` reworded: stale ranges
+  keep verifying and only stop proving spoofs.
+
 ## [0.2.1] - 2026-12-21
 
 ### Added

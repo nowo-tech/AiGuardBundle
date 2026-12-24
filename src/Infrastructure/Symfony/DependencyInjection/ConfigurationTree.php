@@ -13,6 +13,7 @@ use Nowo\AiGuardBundle\Domain\Model\Mode;
 use Nowo\AiGuardBundle\Domain\Model\Purpose;
 use Nowo\AiGuardBundle\Domain\Model\VerdictClass;
 use Nowo\AiGuardBundle\Domain\Policy\ZoneChallenge;
+use Nowo\AiGuardBundle\Infrastructure\Catalog\CacheRangesStore;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
 use Psr\Log\LogLevel;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
@@ -118,6 +119,10 @@ final class ConfigurationTree
         }
         RuntimeSettingsConfiguration::appendTo($root, $runtime);
         $root
+            ->validate()
+                ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['catalog'] ?? null) && ($config['catalog']['store'] ?? 'file') === 'cache' && !is_string($config['catalog']['cache_pool'] ?? null))
+                ->thenInvalid('nowo_ai_guard.catalog.store: cache needs catalog.cache_pool, the service id of a shared PSR-6 cache pool.')
+            ->end()
             ->validate()
                 ->ifTrue(static fn (mixed $config): bool => is_array($config) && is_array($config['security'] ?? null) && ($config['security']['access_checker'] ?? null) === self::ALLOW_ALL && ($config['security']['allow_unauthenticated'] ?? false) !== true)
                 ->thenInvalid('nowo_ai_guard.security.access_checker: allow_all lets anybody in and is for demos only; it needs security.allow_unauthenticated: true.')
@@ -357,9 +362,20 @@ final class ConfigurationTree
                 ->addDefaultsIfNotSet()
                 ->children()
                     ->scalarNode('file')->info('Catalog file of the ai-crawler-catalog format (default: the package data).')->defaultNull()->end()
-                    ->scalarNode('snapshot_path')->info('Accepted vendor ranges (one file per node).')->defaultValue('%kernel.project_dir%/var/ai_guard/ranges.json')->end()
+                    ->enumNode('store')->info('0.3: where the accepted ranges live: file (snapshot_path, one file per node) or cache (one copy shared by every pod in the PSR-6 pool cache_pool, e.g. Redis).')->values(['file', 'cache'])->defaultValue('file')->end()
+                    ->scalarNode('snapshot_path')->info('Accepted vendor ranges (one file per node; store: file).')->defaultValue('%kernel.project_dir%/var/ai_guard/ranges.json')->end()
+                    ->scalarNode('cache_pool')->info('0.3, store: cache: service id of a shared PSR-6 cache pool (Redis without eviction, PDO; not Memcached, which evicts by LRU, nor a filesystem or APCu pool). Use a pool without a default lifetime.')->defaultNull()->end()
+                    ->scalarNode('cache_key')->info('0.3, store: cache: key of the ranges item (the generation marker is <key>.generation).')->defaultValue(CacheRangesStore::DEFAULT_KEY)
+                        ->validate()
+                            ->ifTrue(static fn (mixed $key): bool => !is_string($key) || preg_match(CacheRangesStore::KEY_PATTERN, $key) !== 1)
+                            ->thenInvalid('nowo_ai_guard.catalog.cache_key: 1 to 53 letters, digits, "_" or "." (the marker key <key>.generation stays within 64), got %s.')
+                        ->end()
+                    ->end()
+                    ->scalarNode('cache_secret')->info('0.3, store: cache. Env-only. Key of the HMAC that signs the shared value (at least 16 bytes; default kernel.secret). Rotation: see cache_previous_secrets.')->cannotBeEmpty()->defaultValue('%kernel.secret%')->end()
+                    ->arrayNode('cache_previous_secrets')->info('0.3, store: cache. Env-only. Older keys (at least 16 bytes each) still accepted on read while a rotation is rolled out (never used to sign).')->scalarPrototype()->end()->defaultValue([])->end()
+                    ->integerNode('cache_max_bytes')->info('0.3, store: cache: largest shared value accepted (checked before decoding); a larger one is refused and each pod keeps its last good copy.')->min(65_536)->max(67_108_864)->defaultValue(CacheRangesStore::DEFAULT_MAX_BYTES)->end()
                     ->integerNode('max_age_days')->info('Ranges older than this cannot prove a spoof.')->min(1)->max(90)->defaultValue(14)->end()
-                    ->integerNode('refresh_seconds')->info('How often a worker checks the ranges file stamp.')->min(1)->max(300)->defaultValue(5)->end()
+                    ->integerNode('refresh_seconds')->info('How often a worker checks the ranges stamp (the file stat, or the shared generation marker with store: cache).')->min(1)->max(300)->defaultValue(5)->end()
                     ->arrayNode('formats')
                         ->info('0.2.1: range formats fetched and read (prefixes_json always is; add sail_toml or cidr_text to read those sources).')
                         ->enumPrototype()->values(RangeSource::READABLE)->end()

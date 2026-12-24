@@ -21,6 +21,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 use Throwable;
 
+use function str_repeat;
+
 /**
  * The strict configuration tree and the policy factory.
  *
@@ -37,6 +39,8 @@ final class ConfigurationTest extends TestCase
         self::assertSame([], $config['zones']);
         self::assertSame(['search_engine'], $config['allowlist']['operator_groups']);
         self::assertSame(14, $config['catalog']['max_age_days']);
+        self::assertSame(['file', null, 'nowo_ai_guard.ranges'], [$config['catalog']['store'], $config['catalog']['cache_pool'], $config['catalog']['cache_key']]);
+        self::assertSame(['%kernel.secret%', [], 2_097_152], [$config['catalog']['cache_secret'], $config['catalog']['cache_previous_secrets'], $config['catalog']['cache_max_bytes']]);
         self::assertSame('dbal', $config['decisions']['store']);
         self::assertSame(30, $config['retention']['decisions_days']);
         self::assertSame('%kernel.secret%', $config['privacy']['ip_hash_secret']);
@@ -109,6 +113,11 @@ final class ConfigurationTest extends TestCase
         yield 'bad mode' => [['mode' => 'on'], 'mode'];
         yield 'authenticated condition' => [['zones' => ['kb' => ['rules' => [['when' => ['authenticated' => false], 'action' => 'block']]]]], 'identity stage'];
         yield 'evidence block' => [['zones' => ['kb' => ['allow_evidence_block' => true]]], 'identity stage'];
+        yield 'cache store without pool' => [['catalog' => ['store' => 'cache']], 'catalog.store: cache needs catalog.cache_pool'];
+        yield 'cache key' => [['catalog' => ['store' => 'cache', 'cache_pool' => 'cache.app', 'cache_key' => 'a:b']], 'catalog.cache_key'];
+        yield 'cache key over 53' => [['catalog' => ['store' => 'cache', 'cache_pool' => 'cache.app', 'cache_key' => str_repeat('k', 54)]], 'catalog.cache_key'];
+        yield 'cache max bytes' => [['catalog' => ['cache_max_bytes' => 1024]], 'cache_max_bytes'];
+        yield 'unknown ranges store' => [['catalog' => ['store' => 'dbal']], 'catalog.store'];
         yield 'challenge default action without opt-in' => [['zones' => ['kb' => ['default_action' => 'challenge']]], 'needs challenge.enabled: true'];
     }
 

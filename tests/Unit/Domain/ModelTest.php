@@ -64,7 +64,7 @@ final class ModelTest extends TestCase
         self::assertTrue(Action::Throttle->interrupts());
         self::assertFalse(Action::Log->interrupts());
         self::assertFalse(Action::Flag->interrupts());
-        self::assertSame('fail_open', ReasonCode::FailOpen->value);
+        self::assertSame(ReasonCode::FailOpen, ReasonCode::from('fail_open'), 'the stored reason code maps back to its case');
     }
 
     #[Test]

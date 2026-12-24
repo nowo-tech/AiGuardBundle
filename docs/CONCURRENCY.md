@@ -64,6 +64,17 @@ The ranges file is written to a temporary file and renamed, so a worker reads th
 partial one; the stamp includes the inode. Two syncs running at once each write a complete file; the last rename
 wins and both record their history. Schedule one sync per node.
 
+With `catalog.store: cache` (0.3) the same holds across pods: the data item (generation and whole document) is one
+PSR-6 `save()`, written before the generation marker, so a pod reads the previous value or the new one; two refreshers
+at once leave the value of the last data write, complete, and a marker that names either run only makes a pod read the
+data once more. Each pod compiles its own snapshot and replaces it as a whole. Schedule one refresher for all pods:
+the reverse-DNS `flock` is per node, so run the sync and `rdns:verify` sequentially in one CronJob with
+`concurrencyPolicy: Forbid`. A writer never publishes part of the set over a lost copy (data missing while the marker
+remains is `SNAPSHOT_UNAVAILABLE`; over an empty pool only a complete full sync publishes, the partial writers refuse
+with `SNAPSHOT_EMPTY`). `CacheRangesStoreTest::twoRefreshersAtOnceLeaveOneCompleteValue` interleaves two writers
+between data and marker; `SharedStoreWritersTest` covers every writer after a miss; `SharedRangesTest` runs two kernels
+on one pool.
+
 ## Exit codes
 
 | Code | Meaning |

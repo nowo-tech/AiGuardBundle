@@ -39,6 +39,12 @@ file and the time it was checked. It holds no request data. It re-checks the sta
 `catalog.refresh_seconds` and replaces the snapshot as a whole when the file changed, so a sync on the node reaches
 every worker within seconds without a restart. An unreadable file keeps the previous snapshot and logs an error.
 
+With `catalog.store: cache` (0.3) the stamp is the shared generation marker, read at most every
+`catalog.refresh_seconds`; the memoised snapshot is replaced only through that check, never by a kernel reset (none is
+needed). `CacheRangesStore` holds the pool, its key and one flag (whether this instance has read or written a
+generation, a fact about the shared store, never request data); the reader instance uses it to keep the last good copy
+when the pool answers a miss. `SharedRangesTest` keeps two kernels alive without the services resetter.
+
 `CompiledAllowSnapshotProvider` (0.2) does the same for the allowlist snapshot file: last snapshot, stamp and check
 time, no request data. `AllowlistManager`, `SettingsManager`, `PolicyAuditor`, the audit sinks and the controllers keep
 nothing between calls; the runtime settings contract memoises per request and checks its version token.

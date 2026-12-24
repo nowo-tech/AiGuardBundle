@@ -47,7 +47,7 @@ deptrac:
     - name: Psr
       collectors:
         - type: classLike
-          value: '^Psr\\(Clock|Log|EventDispatcher)\\'
+          value: '^Psr\\(Clock|Log|EventDispatcher|Cache)\\'
     - name: TransactionContract
       collectors:
         - type: classLike

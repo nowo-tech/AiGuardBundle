@@ -8,6 +8,7 @@ use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AiGua
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\ChallengeRequirementsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
+use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\SharedRangesSecretPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\Compiler\UiRequirementsPass;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
@@ -71,6 +72,7 @@ final class NowoAiGuardBundle extends AbstractBundle
         $container->addCompilerPass(new RuntimeSettingsPass());
         $container->addCompilerPass(new AuditSinkPass());
         $container->addCompilerPass(new ChallengeRequirementsPass());
+        $container->addCompilerPass(new SharedRangesSecretPass());
     }
 
     /**

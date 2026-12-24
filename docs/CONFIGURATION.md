@@ -9,6 +9,7 @@
 - [Allowlist](#allowlist)
 - [Evidence scoring](#evidence-scoring)
 - [Catalog and ranges](#catalog-and-ranges)
+  - [Ranges shared across pods (0.3)](#ranges-shared-across-pods-03)
 - [Range formats](#range-formats)
 - [Reverse DNS](#reverse-dns)
 - [Rate-limit counters](#rate-limit-counters)
@@ -48,9 +49,15 @@ nowo_ai_guard:
     tenant_policy_provider: ~     # service id: TenantPolicyProviderInterface
     catalog:
         file: ~                   # another catalog file of the ai-crawler-catalog format
-        snapshot_path: '%kernel.project_dir%/var/ai_guard/ranges.json'
-        max_age_days: 14          # older ranges cannot prove a spoof
-        refresh_seconds: 5        # how often a worker checks the ranges file stamp
+        store: file               # 0.3: file (snapshot_path, one per node) or cache (shared by every pod, cache_pool)
+        snapshot_path: '%kernel.project_dir%/var/ai_guard/ranges.json'   # store: file
+        cache_pool: ~             # 0.3, store: cache: service id of a shared PSR-6 pool (e.g. a Redis pool)
+        cache_key: nowo_ai_guard.ranges   # 0.3, store: cache: data item (≤ 53 chars); the marker is <key>.generation
+        cache_secret: '%kernel.secret%'   # 0.3, store: cache, env-only: HMAC key of the shared value (≥ 16 bytes)
+        cache_previous_secrets: []        # 0.3, store: cache, env-only: older keys still accepted on read (rotation)
+        cache_max_bytes: 2097152          # 0.3, store: cache: larger shared values are refused (checked before decoding)
+        max_age_days: 14          # older ranges keep verifying but no longer prove a spoof
+        refresh_seconds: 5        # how often a worker checks the ranges stamp (file stat or shared marker)
         formats: [prefixes_json]  # 0.2.1: range formats read (prefixes_json, sail_toml, cidr_text)
         outbound:
             enabled: true         # env-only; false = air-gapped (catalog:import only)
@@ -250,9 +257,103 @@ Built-in evidence: `UA_CONFLICT` (tokens of two operators); your detectors add m
 
 The catalog data is read from the `nowo-tech/ai-crawler-catalog` package (or `catalog.file`). Ranges accepted by a
 sync or an import are written atomically to `snapshot_path`; each worker re-reads it when its stamp changes (checked at
-most every `refresh_seconds`) and at least every 60 seconds whatever the stamp. Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
+most every `refresh_seconds`) and at least every 60 seconds whatever the stamp. Ranges older than `max_age_days` keep
+verifying the addresses they list (a claim from them is still `verified_bot`); they only stop proving spoofs (a claim
+from elsewhere is `declared_bot`, not `spoofed_bot`). A feed
 is refused when it is empty, has a network broader than /8 (IPv4) or /16 (IPv6), or changes its prefix count by more
 than `max_change_ratio`.
+
+While no ranges are stored (before the first sync, a missing file), and while the stored ranges cannot be read and the
+worker has no earlier snapshot, the catalog is served **without ranges**: a claimed crawler is `declared_bot`, never
+`verified_bot` and never `spoofed_bot`. So spoof detection fails **open** (a forged user agent is not blocked as a
+spoof; rules on `declared_bot` still apply) and verification fails **closed** (a real crawler is not `verified_bot`,
+so rules that allow only verified bots do not let it through). A worker that already has a snapshot keeps it.
+
+### Ranges shared across pods (0.3)
+
+With `store: file` every node has its own `ranges.json`, so the sync must run on every node. On Kubernetes (pods
+without a shared volume, the refresh running in one worker or CronJob) set `store: cache` and point `cache_pool` at a
+cache pool every pod reaches:
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.ai_guard:
+                adapter: cache.adapter.redis
+                provider: '%env(AI_GUARD_REDIS_DSN)%'
+                # no default_lifetime: the ranges must not expire between two syncs
+                # a dedicated Redis database (or ACL user) with maxmemory-policy noeviction
+
+nowo_ai_guard:
+    catalog:
+        store: cache
+        cache_pool: cache.ai_guard
+        cache_secret: '%env(AI_GUARD_RANGES_SECRET)%'   # optional; default kernel.secret
+```
+
+- **The pool is security-relevant.** Whoever can write it decides which addresses are `verified_bot` on every pod.
+  Use a dedicated Redis database or an ACL user that only the application reaches, never a database shared with
+  other applications. Every stored value is signed (HMAC-SHA256 over generation and document, keyed by
+  `cache_secret`, default `kernel.secret`, at least 16 bytes like every `cache_previous_secrets` entry; the HMAC key
+  is derived from it with the label `nowo_ai_guard.ranges.v1`); a value with a missing or wrong signature, larger than `cache_max_bytes`,
+  holding a network broader than /8 (IPv4) or /16 (IPv6) is refused like an unreadable file (each pod keeps its last
+  good copy), and sources that are not in the catalog (a catalog range source, or the `rdns:` source of a catalog
+  entry) are dropped. **Unsupported:** eviction policies that can drop the items (`allkeys-lru`, `allkeys-lfu`,
+  `allkeys-random`, `volatile-*` with a TTL), a `default_lifetime` on the pool, and a Redis database shared with other
+  applications or flushed by them.
+- **Rotating `cache_secret`.** Deploy the new secret with the old one in `cache_previous_secrets` (every pod then
+  accepts both), run a full `catalog:sync` (it signs with the new secret), then remove the old one. Changing the secret
+  without that step makes every pod keep its last good copy (and new pods start without ranges) until the next full
+  sync.
+
+- **Why a cache pool** (not a table): the ranges are one document read on every pod, written by one refresher. A
+  PSR-6 pool on Redis (or the PDO adapter on the host's database) gives an atomic single-key write and a
+  cheap single-key read, with no schema or migration and no dependency on the decision tables
+  (`decisions.store: none` keeps working). Any `Psr\Cache\CacheItemPoolInterface` service is accepted; a filesystem or
+  APCu pool is per pod and shares nothing. **Memcached is not supported**: it evicts by LRU whatever the
+  configuration, so the items can vanish between two syncs.
+- **What is written.** The refresh (`catalog:sync`, `catalog:import`, the reverse-DNS run) writes **one** item
+  `<cache_key>` holding the generation, its signature and the whole ranges document (the JSON of `ranges.json`), then
+  the small marker `<cache_key>.generation`. The generation is `<unix microseconds, 16 digits>-<16 hex of the SHA-256
+  of the document>`: an opaque stamp that pods only compare for equality (the writers' clocks need not agree). No
+  local file is written.
+- **How a pod reads.** Each worker keeps its own compiled snapshot in memory. At most every `refresh_seconds` it reads
+  the marker (one small GET); only when the marker changed (and at least every 60 seconds) it reads the data item and
+  recompiles, and only when the content changed it replaces the snapshot as a whole. Between two checks a request
+  reads nothing from the pool.
+- **Shared store unreachable.** A pod that has a snapshot keeps its last good copy and logs a warning on the
+  `ai_guard` channel with the error code (`SNAPSHOT_UNAVAILABLE`) and the exception class only, never the pool's
+  message. Symfony's adapters report a server that is down as a miss, so once a pod has read a generation a miss
+  counts as unavailable too (a flushed or evicted pool does not wipe the pods' ranges; they are replaced by the next
+  sync and, after `max_age_days`, stop proving spoofs while they still verify). A pod that never read a generation
+  (started while the pool was empty or down) serves the catalog without ranges, as with a missing file (above). A
+  refresh that cannot write fails with `SNAPSHOT_UNWRITABLE` (exit code 1) and changes nothing.
+- **After a flush or an eviction.** The writers never publish part of the set over a lost copy. Data missing while its
+  marker remains (an eviction of the data item) is `SNAPSHOT_UNAVAILABLE` for the partial writers; both items missing
+  (never synced, or flushed) is "nothing stored". In both cases, and over a refused value (e.g. a secret change
+  without rotation), `catalog:sync --source`, `catalog:import`, the reverse-DNS run and a full sync with a failed feed
+  refuse (`SNAPSHOT_EMPTY` or `SNAPSHOT_UNAVAILABLE`, exit code 1); only a full `catalog:sync` whose feeds all succeed
+  publishes again (the reverse-DNS verifications of the lost copy are earned again by later runs).
+  **Recovery:** run a full `nowo:ai-guard:catalog:sync`; pods pick the new generation up at their next check.
+- **`catalog:status`** prints the shared state and exits 1 unless it is `ok`: `empty` (nothing stored),
+  `marker_missing` (data without its marker), `lost` (data evicted while its marker remains, or the pool down),
+  `refused` (signature, size or networks), `secret_invalid` (secret under 16 bytes from the environment; a literal one
+  fails the build) and `partial` (a supported source has no ranges). Use it as the probe or alert that triggers the
+  full sync.
+- **A feed is down while the pool is empty** (opt-in escape hatch): `catalog:sync --allow-partial` (full sync only)
+  publishes the vendors whose feed answered and logs a warning (`SNAPSHOT_PARTIAL`); the vendors whose feed failed
+  have no ranges, so their claims stay `declared_bot` (never `verified_bot`, never `spoofed_bot`) and status shows
+  `partial` until a sync fetches them. It applies only to a genuinely empty store (status `empty`: no data, no
+  marker); over a `lost` or `refused` copy it refuses like a sync without it, and only a complete full sync
+  republishes. It is a **one-shot operator action**: run it by hand, never in the scheduled CronJob (the command
+  prints that warning). Without the option such a sync refuses.
+- **Two refreshers at once** each write a complete value (data, then marker); the last data write is what every pod
+  reads, never a mix. As with the file, the two runs do not merge: a `--source` sync or a reverse-DNS run at the same
+  time as a full sync can lose the other run's update until the next run. The reverse-DNS `flock` (below) is per pod
+  and does not stop two pods from overlapping: run `catalog:sync` (which runs the reverse-DNS check after it) or
+  `catalog:sync` then `rdns:verify` sequentially in **one** CronJob with `concurrencyPolicy: Forbid`, and no other
+  refresher. `snapshot_path`'s directory is still used for that lock file.
 
 ## Range formats
 
@@ -293,8 +394,9 @@ remembered for `negative_ttl` seconds as a keyed hash of the entry and the addre
 outside the verified set is never `spoofed_bot`: reverse DNS can be missing for legitimate traffic.
 
 A run holds a lock (`flock` on `<catalog.snapshot_path>.rdns.lock`), so a scheduled `rdns:verify` and a
-`catalog:sync` never overlap: the second one prints that it skipped (`rdns:verify` exits 75, the sync keeps its own
-exit code).
+`catalog:sync` on the same node never overlap: the second one prints that it skipped (`rdns:verify` exits 75, the sync
+keeps its own exit code). The lock is per node (also with `catalog.store: cache`): across pods, run them in one CronJob
+with `concurrencyPolicy: Forbid` (see [Ranges shared across pods](#ranges-shared-across-pods-03)).
 
 Schedule `nowo:ai-guard:rdns:verify` every few minutes and `nowo:ai-guard:purge` daily; the purge deletes candidates
 older than `candidate_ttl` and expired negatives. `rdns.resolver` replaces the built-in DNS client (UDP, TCP on
