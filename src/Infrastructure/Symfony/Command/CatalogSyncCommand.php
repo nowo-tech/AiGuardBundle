@@ -20,7 +20,8 @@ use function is_string;
 /**
  * `nowo:ai-guard:catalog:sync`: fetches the vendor ranges (schedule it daily, with jitter). A refused or unreachable
  * source keeps its previous ranges and makes the command exit 1. With `rdns.enabled` (0.2.1) it then runs the
- * reverse-DNS check of the pending candidates (skipped with `--source`, `--dry-run` or `--no-rdns`).
+ * reverse-DNS check of the pending candidates (skipped with `--source`, `--dry-run` or `--no-rdns`). 0.3: with
+ * `catalog.store: cache`, `--allow-partial` lets a full sync publish over an empty shared store while a feed is down.
  */
 #[AsCommand(name: 'nowo:ai-guard:catalog:sync', description: 'Fetches the AI crawler IP ranges published by their operators.')]
 final class CatalogSyncCommand extends Command
@@ -38,16 +39,23 @@ final class CatalogSyncCommand extends Command
         $this
             ->addOption('source', null, InputOption::VALUE_REQUIRED, 'Only this ranges URL')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Fetch and check, store nothing')
-            ->addOption('no-rdns', null, InputOption::VALUE_NONE, 'Skip the reverse-DNS check (rdns.enabled)');
+            ->addOption('no-rdns', null, InputOption::VALUE_NONE, 'Skip the reverse-DNS check (rdns.enabled)')
+            ->addOption('allow-partial', null, InputOption::VALUE_NONE, 'Full sync only: publish over an empty shared store even when a feed failed (those vendors stay unverified)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $io     = new SymfonyStyle($input, $output);
-        $source = $input->getOption('source');
-        $dryRun = (bool) $input->getOption('dry-run');
+        $io      = new SymfonyStyle($input, $output);
+        $source  = $input->getOption('source');
+        $dryRun  = (bool) $input->getOption('dry-run');
+        $partial = (bool) $input->getOption('allow-partial');
+        if ($partial && is_string($source)) {
+            $io->error('--allow-partial applies to a full sync only; drop --source.');
+
+            return CommandExit::INVALID;
+        }
         try {
-            $report = $this->sync->sync(is_string($source) ? $source : null, $dryRun);
+            $report = $this->sync->sync(is_string($source) ? $source : null, $dryRun, $partial);
         } catch (Throwable $error) {
             return CommandExit::fail($io, $error);
         }

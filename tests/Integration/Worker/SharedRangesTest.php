@@ -19,6 +19,7 @@ use function array_filter;
 use function array_replace_recursive;
 use function array_values;
 use function str_contains;
+use function str_repeat;
 
 /**
  * 0.3 (Beacon spec 298, Kubernetes): two "pods" (two kernels, kept alive, no services resetter) share one cache pool
@@ -29,22 +30,15 @@ final class SharedRangesTest extends KernelTestCase
 {
     private const GPTBOT_SOURCE = 'https://openai.com/gptbot.json';
 
-    private const SHARED = ['catalog' => [
-        'file'         => __DIR__ . '/../../Fixtures/catalog-shared.json',
-        'store'        => 'cache',
-        'cache_pool'   => 'test.shared_ranges_pool',
-        'cache_secret' => 'shared-ranges-test-secret-0123456789',
-    ]];
-
     #[Test]
     public function twoPodsShareTheRangesOfOneRefresh(): void
     {
         $filesystem = new Filesystem();
         $filesystem->remove(TestKernel::sharedPoolDirectory());
-        $this->boot(self::SHARED, ['fake_fetcher' => true, 'shared_ranges' => true]);
+        $this->boot(self::shared(), ['fake_fetcher' => true, 'shared_ranges' => true]);
         self::assertInstanceOf(CacheRangesStore::class, $this->container()->get(RangesStoreInterface::class));
         /** @var array<string, mixed> $podConfig */
-        $podConfig = array_replace_recursive(self::SHARED, ['catalog' => ['refresh_seconds' => 6]]);
+        $podConfig = array_replace_recursive(self::shared(), ['catalog' => ['refresh_seconds' => 6]]);
         $podB      = new TestKernel($podConfig, ['shared_ranges' => true]);
         $podB->boot();
 
@@ -52,6 +46,10 @@ final class SharedRangesTest extends KernelTestCase
             $b      = self::get($podB, CatalogSnapshotProviderInterface::class, CatalogSnapshotProviderInterface::class);
             $clockB = self::get($podB, 'test.mock_clock', MockClock::class);
             self::assertSame([], $b->current()->sources(), 'nothing refreshed yet: the catalog without ranges');
+
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--source' => self::GPTBOT_SOURCE, '--allow-partial' => true]);
+            self::assertSame(2, $code, $out);
+            self::assertStringContainsString('--allow-partial applies to a full sync only', $out);
 
             // Nothing stored yet: a one-source sync refuses (it would publish part of the set), the status says why.
             [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--source' => self::GPTBOT_SOURCE]);
@@ -102,6 +100,21 @@ final class SharedRangesTest extends KernelTestCase
             $podB->shutdown();
             $filesystem->remove(TestKernel::sharedPoolDirectory());
         }
+    }
+
+    /**
+     * The shared-store configuration of both pods (a low-entropy test secret built at runtime).
+     *
+     * @return array<string, mixed>
+     */
+    private static function shared(): array
+    {
+        return ['catalog' => [
+            'file'         => __DIR__ . '/../../Fixtures/catalog-shared.json',
+            'store'        => 'cache',
+            'cache_pool'   => 'test.shared_ranges_pool',
+            'cache_secret' => str_repeat('s', 32),
+        ]];
     }
 
     /**

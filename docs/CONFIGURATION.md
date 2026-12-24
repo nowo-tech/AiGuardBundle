@@ -295,7 +295,8 @@ nowo_ai_guard:
 - **The pool is security-relevant.** Whoever can write it decides which addresses are `verified_bot` on every pod.
   Use a dedicated Redis database or an ACL user that only the application reaches, never a database shared with
   other applications. Every stored value is signed (HMAC-SHA256 over generation and document, keyed by
-  `cache_secret`, default `kernel.secret`); a value with a missing or wrong signature, larger than `cache_max_bytes`,
+  `cache_secret`, default `kernel.secret`, at least 16 bytes like every `cache_previous_secrets` entry; the HMAC key
+  is derived from it with the label `nowo_ai_guard.ranges.v1`); a value with a missing or wrong signature, larger than `cache_max_bytes`,
   holding a network broader than /8 (IPv4) or /16 (IPv6) is refused like an unreadable file (each pod keeps its last
   good copy), and sources that are not in the catalog (a catalog range source, or the `rdns:` source of a catalog
   entry) are dropped. **Unsupported:** eviction policies that can drop the items (`allkeys-lru`, `allkeys-lfu`,
@@ -307,10 +308,11 @@ nowo_ai_guard:
   sync.
 
 - **Why a cache pool** (not a table): the ranges are one document read on every pod, written by one refresher. A
-  PSR-6 pool on Redis (or Memcached, or the PDO adapter on the host's database) gives an atomic single-key write and a
+  PSR-6 pool on Redis (or the PDO adapter on the host's database) gives an atomic single-key write and a
   cheap single-key read, with no schema or migration and no dependency on the decision tables
   (`decisions.store: none` keeps working). Any `Psr\Cache\CacheItemPoolInterface` service is accepted; a filesystem or
-  APCu pool is per pod and shares nothing.
+  APCu pool is per pod and shares nothing. **Memcached is not supported**: it evicts by LRU whatever the
+  configuration, so the items can vanish between two syncs.
 - **What is written.** The refresh (`catalog:sync`, `catalog:import`, the reverse-DNS run) writes **one** item
   `<cache_key>` holding the generation, its signature and the whole ranges document (the JSON of `ranges.json`), then
   the small marker `<cache_key>.generation`. The generation is `<unix microseconds, 16 digits>-<16 hex of the SHA-256
@@ -328,12 +330,21 @@ nowo_ai_guard:
   (started while the pool was empty or down) serves the catalog without ranges, as with a missing file (above). A
   refresh that cannot write fails with `SNAPSHOT_UNWRITABLE` (exit code 1) and changes nothing.
 - **After a flush or an eviction.** The writers never publish part of the set over a lost copy. Data missing while its
-  marker remains is `SNAPSHOT_UNAVAILABLE` for every writer. Both items missing (never synced, or flushed) is "nothing
-  stored": `catalog:sync --source`, `catalog:import`, the reverse-DNS run and a full sync with a failed feed refuse
-  with `SNAPSHOT_EMPTY` (exit code 1), and only a full `catalog:sync` whose feeds all succeed publishes again (a full
-  sync also replaces a stored value that is refused, e.g. after a secret change without rotation).
-  `nowo:ai-guard:catalog:status` warns and exits 1 while the marker is missing, so a probe or alert can trigger that
-  sync; run one right after a flush.
+  marker remains (an eviction of the data item) is `SNAPSHOT_UNAVAILABLE` for the partial writers; both items missing
+  (never synced, or flushed) is "nothing stored". In both cases, and over a refused value (e.g. a secret change
+  without rotation), `catalog:sync --source`, `catalog:import`, the reverse-DNS run and a full sync with a failed feed
+  refuse (`SNAPSHOT_EMPTY` or `SNAPSHOT_UNAVAILABLE`, exit code 1); only a full `catalog:sync` whose feeds all succeed
+  publishes again (the reverse-DNS verifications of the lost copy are earned again by later runs).
+  **Recovery:** run a full `nowo:ai-guard:catalog:sync`; pods pick the new generation up at their next check.
+- **`catalog:status`** prints the shared state and exits 1 unless it is `ok`: `empty` (nothing stored),
+  `marker_missing` (data without its marker), `lost` (data evicted while its marker remains, or the pool down),
+  `refused` (signature, size or networks), `secret_invalid` (secret under 16 bytes from the environment; a literal one
+  fails the build) and `partial` (a supported source has no ranges). Use it as the probe or alert that triggers the
+  full sync.
+- **A feed is down while the pool is empty** (opt-in escape hatch): `catalog:sync --allow-partial` (full sync only)
+  publishes the vendors whose feed answered and logs a warning (`SNAPSHOT_PARTIAL`); the vendors whose feed failed
+  have no ranges, so their claims stay `declared_bot` (never `verified_bot`, never `spoofed_bot`) and status shows
+  `partial` until a sync fetches them. Without the option such a sync refuses.
 - **Two refreshers at once** each write a complete value (data, then marker); the last data write is what every pod
   reads, never a mix. As with the file, the two runs do not merge: a `--source` sync or a reverse-DNS run at the same
   time as a full sync can lose the other run's update until the next run. The reverse-DNS `flock` (below) is per pod

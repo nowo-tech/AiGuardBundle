@@ -18,8 +18,10 @@ use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
 use Nowo\AiGuardBundle\Domain\Catalog\SourceRanges;
 use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
 use Nowo\AiGuardBundle\Domain\Model\Purpose;
+use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
 use Nowo\AiGuardBundle\Domain\Rdns\RdnsReport;
 use Nowo\AiGuardBundle\Infrastructure\Catalog\CacheRangesStore;
+use Nowo\AiGuardBundle\Tests\Support\ContextLogger;
 use Nowo\AiGuardBundle\Tests\Support\FakeFetcher;
 use Nowo\AiGuardBundle\Tests\Support\FakeResolver;
 use Nowo\AiGuardBundle\Tests\Support\InMemoryRangesStore;
@@ -34,6 +36,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 
 use function array_keys;
+use function str_repeat;
 use function strtotime;
 
 /**
@@ -42,8 +45,6 @@ use function strtotime;
  */
 final class SharedStoreWritersTest extends TestCase
 {
-    private const SECRET = 'shared-writers-unit-secret-0123456789';
-
     private const DATA_KEY = 'nowo_ai_guard.ranges';
 
     private ArrayAdapter $pool;
@@ -57,7 +58,7 @@ final class SharedStoreWritersTest extends TestCase
     protected function setUp(): void
     {
         $this->pool       = new ArrayAdapter();
-        $this->store      = new CacheRangesStore($this->pool, self::SECRET);
+        $this->store      = new CacheRangesStore($this->pool, self::secret());
         $this->clock      = new MockClock(Make::NOW);
         $this->candidates = new InMemoryRdnsCandidates();
     }
@@ -101,7 +102,6 @@ final class SharedStoreWritersTest extends TestCase
         foreach ([
             'one source' => fn (): SyncReport => $this->sync($this->complete())->sync(Make::TRAIN_URL),
             'an import'  => fn (): SyncReport => $this->sync($this->complete())->import(Make::TRAIN_URL, FakeFetcher::body(['192.0.2.0/24'])),
-            'full sync'  => fn (): SyncReport => $this->sync($this->complete())->sync(),
             'rdns run'   => fn (): RdnsReport => $this->verifier()->run(),
         ] as $case => $write) {
             try {
@@ -112,6 +112,51 @@ final class SharedStoreWritersTest extends TestCase
             }
             self::assertFalse($this->pool->hasItem(self::DATA_KEY), $case . ': nothing published');
         }
+
+        // ZPP-9: an incomplete full sync refuses; a complete one is the same proof as over an empty pool.
+        try {
+            $this->sync(new FakeFetcher([Make::TRAIN_URL => FakeFetcher::body(['192.0.2.0/24'])]))->sync();
+            self::fail('Expected SNAPSHOT_EMPTY.');
+        } catch (CatalogException $exception) {
+            self::assertSame(RangesBase::EMPTY, $exception->errorCode());
+        }
+        self::assertFalse($this->sync($this->complete())->sync()->hasFailures());
+        self::assertCount(3, $this->store->load());
+    }
+
+    #[Test]
+    public function allowPartialPublishesTheVendorsThatAnsweredAndWarns(): void
+    {
+        $logger  = new ContextLogger();
+        $partial = $this->sync(new FakeFetcher([Make::TRAIN_URL => FakeFetcher::body(['192.0.2.0/24'])]), logger: $logger);
+        self::assertTrue($partial->sync(dryRun: true, allowPartial: true)->dryRun);
+        self::assertStringNotContainsString('SNAPSHOT_PARTIAL', $logger->dump(), 'a dry run publishes nothing');
+        $report = $partial->sync(allowPartial: true);
+        self::assertTrue($report->hasFailures());
+        self::assertSame([Make::TRAIN_URL], array_keys($this->store->load()));
+        self::assertStringContainsString('SNAPSHOT_PARTIAL', $logger->dump());
+        self::assertStringContainsString('searchbot.json', $logger->dump());
+        self::assertSame(CatalogStatus::SHARED_PARTIAL, $this->catalogStatus()->sharedState());
+
+        // Never for one source, and never when no feed answered at all.
+        $this->pool->clear();
+        foreach ([
+            'one source'  => static fn (): SyncReport => $partial->sync(Make::TRAIN_URL, allowPartial: true),
+            'none answer' => fn (): SyncReport => $this->sync(new FakeFetcher())->sync(allowPartial: true),
+        ] as $case => $write) {
+            try {
+                $write();
+                self::fail('Expected SNAPSHOT_EMPTY: ' . $case);
+            } catch (CatalogException $exception) {
+                self::assertSame(RangesBase::EMPTY, $exception->errorCode(), $case);
+            }
+        }
+        // Over a stored copy a full sync with a failed feed merges as before (nothing to allow).
+        $this->store->save(Make::ranges());
+        $logger->lines = [];
+        $partial->sync(allowPartial: true);
+        self::assertCount(3, $this->store->load());
+        self::assertStringNotContainsString('SNAPSHOT_PARTIAL', $logger->dump());
     }
 
     #[Test]
@@ -146,7 +191,7 @@ final class SharedStoreWritersTest extends TestCase
     #[Test]
     public function aFullSyncReplacesASharedValueThatIsRefused(): void
     {
-        (new CacheRangesStore($this->pool, 'another-secret-of-the-pool-0123456'))->save(Make::ranges());
+        (new CacheRangesStore($this->pool, str_repeat('a', 32)))->save(Make::ranges());
         try {
             $this->sync($this->complete())->sync(Make::TRAIN_URL);
             self::fail('Expected SNAPSHOT_UNREADABLE.');
@@ -164,15 +209,61 @@ final class SharedStoreWritersTest extends TestCase
     }
 
     #[Test]
-    public function theStatusFlagsAMissingMarker(): void
+    public function theStatusReportsEveryStateOfTheSharedStore(): void
     {
-        $status = new CatalogStatus(new StaticCatalogData(), $this->store, new InMemoryStateStore(), $this->clock);
-        self::assertTrue($status->sharedMarkerMissing());
+        self::assertNull((new CatalogStatus(new StaticCatalogData(), new InMemoryRangesStore(), new InMemoryStateStore(), $this->clock))->sharedState(), 'the file store has no shared state');
+        self::assertSame(CatalogStatus::SHARED_EMPTY, $this->catalogStatus()->sharedState());
         $this->store->save(Make::ranges());
-        self::assertFalse($status->sharedMarkerMissing());
-        $this->pool->clear();
-        self::assertTrue($status->sharedMarkerMissing());
-        self::assertFalse((new CatalogStatus(new StaticCatalogData(), new InMemoryRangesStore(), new InMemoryStateStore(), $this->clock))->sharedMarkerMissing(), 'the file store has no marker');
+        self::assertSame(CatalogStatus::SHARED_OK, $this->catalogStatus()->sharedState());
+        self::assertCount(4, $this->catalogStatus()->sources());
+        $this->pool->deleteItem(self::DATA_KEY . '.generation');
+        self::assertSame(CatalogStatus::SHARED_MARKER_MISSING, $this->catalogStatus()->sharedState());
+        $this->store->save(Make::ranges());
+        $this->pool->deleteItem(self::DATA_KEY);
+        self::assertSame(CatalogStatus::SHARED_LOST, $this->catalogStatus()->sharedState());
+        self::assertCount(4, $this->catalogStatus()->sources(), 'an unreadable shared store lists every source without ranges');
+        (new CacheRangesStore($this->pool, str_repeat('a', 32)))->save(Make::ranges());
+        self::assertSame(CatalogStatus::SHARED_REFUSED, $this->catalogStatus()->sharedState());
+        $short = new CatalogStatus(new StaticCatalogData(), new CacheRangesStore($this->pool, 'short'), new InMemoryStateStore(), $this->clock);
+        self::assertSame(CatalogStatus::SHARED_SECRET_INVALID, $short->sharedState());
+    }
+
+    #[Test]
+    public function theFileStoreStatusStillFailsOnAnUnreadableFile(): void
+    {
+        $broken = new class implements RangesStoreInterface {
+            public function load(): array
+            {
+                throw new CatalogException('SNAPSHOT_UNREADABLE', 'Unreadable.');
+            }
+
+            public function save(array $ranges): void
+            {
+            }
+
+            public function stamp(): ?string
+            {
+                return null;
+            }
+        };
+        $this->expectException(CatalogException::class);
+        (new CatalogStatus(new StaticCatalogData(), $broken, new InMemoryStateStore(), $this->clock))->sources();
+    }
+
+    /**
+     * The status over the shared store.
+     */
+    private function catalogStatus(): CatalogStatus
+    {
+        return new CatalogStatus(new StaticCatalogData(), $this->store, new InMemoryStateStore(), $this->clock);
+    }
+
+    /**
+     * The signing secret of the tests (low entropy, built at runtime).
+     */
+    private static function secret(): string
+    {
+        return str_repeat('k', 32);
     }
 
     /**
@@ -190,9 +281,9 @@ final class SharedStoreWritersTest extends TestCase
     /**
      * The sync over the shared store.
      */
-    private function sync(FakeFetcher $fetcher, bool $outbound = true): CatalogSync
+    private function sync(FakeFetcher $fetcher, bool $outbound = true, ?ContextLogger $logger = null): CatalogSync
     {
-        return new CatalogSync(new StaticCatalogData(), $this->store, $fetcher, new InMemoryStateStore(), new RangesParser(), new PlausibilityGate(), new RecordingDispatcher(), $this->clock, outboundEnabled: $outbound);
+        return new CatalogSync(new StaticCatalogData(), $this->store, $fetcher, new InMemoryStateStore(), new RangesParser(), new PlausibilityGate(), new RecordingDispatcher(), $this->clock, logger: $logger ?? new ContextLogger(), outboundEnabled: $outbound);
     }
 
     /**
@@ -202,7 +293,7 @@ final class SharedStoreWritersTest extends TestCase
     {
         $entry = new CatalogEntry('finder.crawler', 'finder', 'search_engine', 'Finder Crawler', Purpose::Search, ['FinderBot'], ['FinderBot'], false, 'yes', [], ['crawl.finder.example'], null, 'vendor');
 
-        return new RdnsVerifier(new StaticCatalogData([$entry]), $this->store, $this->candidates, new FakeResolver(['192.0.2.1' => ['a.crawl.finder.example']], ['a.crawl.finder.example' => ['192.0.2.1']]), new RecordingDispatcher(), $this->clock, self::SECRET);
+        return new RdnsVerifier(new StaticCatalogData([$entry]), $this->store, $this->candidates, new FakeResolver(['192.0.2.1' => ['a.crawl.finder.example']], ['a.crawl.finder.example' => ['192.0.2.1']]), new RecordingDispatcher(), $this->clock, self::secret());
     }
 
     /**

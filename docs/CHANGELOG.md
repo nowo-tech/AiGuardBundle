@@ -26,7 +26,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - No partial publish over a lost shared copy: data missing while its marker remains is `SNAPSHOT_UNAVAILABLE` for
   every writer; over an empty shared store `catalog:sync --source`, `catalog:import`, the reverse-DNS run and a full
   sync with a failed feed refuse with the new code `SNAPSHOT_EMPTY`, and only a complete full sync publishes.
-  `catalog:status` warns and exits 1 while the generation marker is missing. New port `SharedRangesStoreInterface`.
+  A complete full sync (every feed answered) also republishes when the data was evicted while its marker remains.
+  `catalog:status` prints the shared state (`ok`, `partial`, `empty`, `marker_missing`, `lost`, `refused`,
+  `secret_invalid`) and exits 1 unless it is `ok`. New port `SharedRangesStoreInterface`.
+- `catalog:sync --allow-partial` (opt-in, full sync only): over an empty shared store, publishes the vendors whose feed
+  answered when another is down, with a `SNAPSHOT_PARTIAL` warning; the missing vendors stay `declared_bot`.
+- A signing secret (or previous secret) under 16 bytes fails the container build when it is a literal; from the
+  environment it makes the store unusable (`STORE_SECRET_INVALID`: catalog without ranges, `catalog:status`
+  `secret_invalid`) instead of failing every guarded request. The HMAC key is derived from the secret with the
+  label `nowo_ai_guard.ranges.v1`. Memcached is not a supported shared pool (LRU eviction).
 
 ### Documentation
 

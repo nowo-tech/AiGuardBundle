@@ -27,6 +27,7 @@ use function array_map;
 use function array_values;
 use function hash;
 use function implode;
+use function in_array;
 use function ksort;
 use function sort;
 use function substr;
@@ -60,9 +61,15 @@ final readonly class CatalogSync
     /**
      * Fetches every source (or one).
      *
-     * @throws CatalogException `CATALOG_UNKNOWN_SOURCE` when `$onlyUrl` is not a source of the catalog
+     * Over a shared store without a usable copy (empty, data lost while its marker remains, or a refused value) only a
+     * full sync whose feeds all succeeded publishes (audit ZPP-1, ZPP-9); with `$allowPartial` (opt-in,
+     * `catalog:sync --allow-partial`) a full sync publishes the vendors that succeeded, logs a warning, and the vendors
+     * whose feed failed stay without ranges (`declared_bot`) until a later sync.
+     *
+     * @throws CatalogException `CATALOG_UNKNOWN_SOURCE` when `$onlyUrl` is not a source of the catalog,
+     *                          `SNAPSHOT_EMPTY` when the run may not publish
      */
-    public function sync(?string $onlyUrl = null, bool $dryRun = false): SyncReport
+    public function sync(?string $onlyUrl = null, bool $dryRun = false, bool $allowPartial = false): SyncReport
     {
         $now      = $this->clock->now();
         $sources  = $this->sources($onlyUrl);
@@ -94,8 +101,15 @@ final readonly class CatalogSync
             }
         }
 
-        // Over an empty shared store only a full sync whose feeds all succeeded publishes (audit ZPP-1).
-        return $this->finish($accepted, $states, $updated, $failed, $dryRun, $base !== null || ($onlyUrl === null && $failed === [] && $this->outboundEnabled));
+        // Over a shared store without a usable copy only a full sync whose feeds all succeeded publishes (ZPP-1, ZPP-9).
+        $complete    = $onlyUrl === null && $this->outboundEnabled && $failed === [];
+        $partial     = $onlyUrl === null && $this->outboundEnabled && $allowPartial && $failed !== [] && $updated !== [];
+        $publishable = $base !== null || $complete || $partial;
+        if ($base === null && !$complete && $partial && !$dryRun) {
+            $this->logger->warning('AI guard shared ranges published without every vendor (--allow-partial); the failed sources stay without ranges.', ['code' => 'SNAPSHOT_PARTIAL', 'failed_sources' => $failed]);
+        }
+
+        return $this->finish($accepted, $states, $updated, $failed, $dryRun, $publishable);
     }
 
     /**
@@ -206,7 +220,8 @@ final readonly class CatalogSync
 
     /**
      * The copy a sync updates. A full sync over a shared value that is refused (wrong signature, too large,
-     * implausible) starts from nothing, as over an emptied store: only a complete run then publishes, replacing it.
+     * implausible) or lost while its marker remains (audit ZPP-9: an eviction of the data item) starts from nothing,
+     * as over an emptied store: only a complete run then publishes, replacing it. A pool that is down fails the save.
      *
      * @throws CatalogException
      *
@@ -217,7 +232,7 @@ final readonly class CatalogSync
         try {
             return RangesBase::load($this->store);
         } catch (CatalogException $exception) {
-            if ($full && $this->store instanceof SharedRangesStoreInterface && $exception->errorCode() === 'SNAPSHOT_UNREADABLE') {
+            if ($full && $this->store instanceof SharedRangesStoreInterface && in_array($exception->errorCode(), ['SNAPSHOT_UNREADABLE', 'SNAPSHOT_UNAVAILABLE'], true)) {
                 return null;
             }
 

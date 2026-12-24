@@ -43,7 +43,15 @@ use function substr;
  * Trust (audit ZPP-2, ZPP-3): the pool is a wider trust domain than a node's `var/`, so a value is accepted only when it
  * is at most `$maxBytes` long (checked before anything is decoded), its HMAC-SHA256 over generation and document
  * matches `$secret` (or one of `$previousSecrets`, during a rotation), and every network passes the feed floor (/8
- * IPv4, /16 IPv6). Sources outside the catalog are dropped. Anything else is `SNAPSHOT_UNREADABLE`.
+ * IPv4, /16 IPv6). Sources outside the catalog are dropped. Anything else is `SNAPSHOT_UNREADABLE`. The HMAC key is
+ * derived from the secret with a fixed label ({@see self::KEY_LABEL}, audit ZPP-12), so the same `kernel.secret` used
+ * elsewhere never signs the same bytes for another purpose.
+ *
+ * A secret shorter than {@see self::MIN_SECRET_BYTES} bytes (audit ZPP-10; a literal one is a compile-time error, see
+ * `SharedRangesSecretPass`; one from the environment is only known at runtime) never makes the service fail to build:
+ * every read and write then fails with `STORE_SECRET_INVALID`, so the snapshot provider serves the catalog without
+ * ranges (the documented fail-open/fail-closed behaviour) and `catalog:status` reports it. A shorter previous secret is
+ * ignored.
  *
  * Misses (audit ZPP-1). A pool that throws is `SNAPSHOT_UNAVAILABLE`. A data miss while the marker exists means the
  * data was lost or not read (eviction, a timeout the adapter reports as a miss): `SNAPSHOT_UNAVAILABLE`, for every
@@ -71,8 +79,14 @@ final class CacheRangesStore implements SharedRangesStoreInterface
     /** Default bound of a stored value (2 MiB: about ten times a realistic catalogue). */
     public const DEFAULT_MAX_BYTES = 2_097_152;
 
-    /** Shortest accepted signing secret. */
+    /** Shortest accepted signing secret (also for the previous secrets of a rotation). */
     public const MIN_SECRET_BYTES = 16;
+
+    /** Code of every read and write while the signing secret is too short. */
+    public const SECRET_INVALID = 'STORE_SECRET_INVALID';
+
+    /** Domain-separation label of the HMAC key (bump with the stored format). */
+    public const KEY_LABEL = 'nowo_ai_guard.ranges.v1';
 
     /** A generation: 16 digits of microseconds, a dash, 16 hex characters. */
     private const GENERATION_PATTERN = '/^[0-9]{16}-[0-9a-f]{16}$/D';
@@ -82,20 +96,26 @@ final class CacheRangesStore implements SharedRangesStoreInterface
 
     private bool $seen = false;
 
+    /** @var list<string> */
+    private readonly array $readSecrets;
+
+    private readonly bool $usable;
+
     /**
      * Creates the cache ranges store.
      *
-     * @param CacheItemPoolInterface $pool shared pool (a dedicated Redis database or ACL user, Memcached, PDO…; not a
+     * @param CacheItemPoolInterface $pool shared pool (a dedicated Redis database or ACL user, PDO…; not Memcached (LRU eviction), not a
      *                                     per-pod filesystem or APCu pool)
-     * @param string $secret key of the HMAC that signs every stored value (`catalog.cache_secret`, ≥ 16 bytes)
+     * @param string $secret key of the HMAC that signs every stored value (`catalog.cache_secret`, ≥ 16 bytes; shorter:
+     *                       the store is unusable, see the class doc)
      * @param string $key data item key (at most 53 characters); the marker is `<key>.generation`
      * @param bool $keepLastGood true for the read path: a miss after a generation was read is `SNAPSHOT_UNAVAILABLE`
-     * @param list<string> $previousSecrets keys still accepted on read during a rotation (never used to sign)
+     * @param list<string> $previousSecrets keys still accepted on read during a rotation (never used to sign; shorter
+     *                                      than {@see self::MIN_SECRET_BYTES} bytes ignored)
      * @param int $maxBytes largest stored value accepted, checked before decoding (`catalog.cache_max_bytes`)
      * @param CatalogDataInterface|null $data the catalog whose sources a stored value may hold (null = any)
      *
-     * @throws CatalogException `STORE_KEY_INVALID` for a key outside {@see self::KEY_PATTERN}, `STORE_SECRET_INVALID`
-     *                          for a secret shorter than {@see self::MIN_SECRET_BYTES} bytes
+     * @throws CatalogException `STORE_KEY_INVALID` for a key outside {@see self::KEY_PATTERN}
      */
     public function __construct(
         private readonly CacheItemPoolInterface $pool,
@@ -103,16 +123,21 @@ final class CacheRangesStore implements SharedRangesStoreInterface
         private readonly string $key = self::DEFAULT_KEY,
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly bool $keepLastGood = false,
-        private readonly array $previousSecrets = [],
+        array $previousSecrets = [],
         private readonly int $maxBytes = self::DEFAULT_MAX_BYTES,
         private readonly ?CatalogDataInterface $data = null,
     ) {
         if (preg_match(self::KEY_PATTERN, $key) !== 1) {
             throw new CatalogException('STORE_KEY_INVALID', 'The AI crawler ranges cache key must be 1 to 53 letters, digits, "_" or ".".');
         }
-        if (strlen($secret) < self::MIN_SECRET_BYTES) {
-            throw new CatalogException('STORE_SECRET_INVALID', 'The AI crawler ranges cache secret must be at least 16 bytes.');
+        $this->usable = strlen($secret) >= self::MIN_SECRET_BYTES;
+        $secrets      = [$secret];
+        foreach ($previousSecrets as $previous) {
+            if (strlen($previous) >= self::MIN_SECRET_BYTES) {
+                $secrets[] = $previous;
+            }
         }
+        $this->readSecrets = $secrets;
     }
 
     /**
@@ -144,6 +169,7 @@ final class CacheRangesStore implements SharedRangesStoreInterface
      */
     public function save(array $ranges): void
     {
+        $this->assertUsable();
         $document   = RangesJsonCodec::encode($ranges);
         $generation = self::generation($document);
         $value      = $generation . "\n" . self::sign($this->secret, $generation, $document) . "\n" . $document;
@@ -175,6 +201,9 @@ final class CacheRangesStore implements SharedRangesStoreInterface
      */
     public function stamp(): ?string
     {
+        if (!$this->usable) {
+            return null;
+        }
         try {
             $item  = $this->pool->getItem($this->key . self::MARKER_SUFFIX);
             $value = $item->isHit() ? $item->get() : null;
@@ -196,11 +225,11 @@ final class CacheRangesStore implements SharedRangesStoreInterface
     }
 
     /**
-     * HMAC-SHA256 (hex) of a stored value.
+     * HMAC-SHA256 (hex) of a stored value, keyed by `HMAC-SHA256(secret, KEY_LABEL)` (domain separation).
      */
     public static function sign(string $secret, string $generation, string $document): string
     {
-        return hash_hmac('sha256', $generation . "\n" . $document, $secret);
+        return hash_hmac('sha256', $generation . "\n" . $document, hash_hmac('sha256', self::KEY_LABEL, $secret, true));
     }
 
     /**
@@ -212,6 +241,7 @@ final class CacheRangesStore implements SharedRangesStoreInterface
      */
     private function read(): ?array
     {
+        $this->assertUsable();
         try {
             $item = $this->pool->getItem($this->key);
             $hit  = $item->isHit();
@@ -252,7 +282,7 @@ final class CacheRangesStore implements SharedRangesStoreInterface
         if (count($parts) !== 3 || preg_match(self::GENERATION_PATTERN, $parts[0]) !== 1 || preg_match(self::HMAC_PATTERN, $parts[1]) !== 1) {
             throw new CatalogException('SNAPSHOT_UNREADABLE', 'The stored AI crawler ranges cannot be read.');
         }
-        foreach ([$this->secret, ...$this->previousSecrets] as $secret) {
+        foreach ($this->readSecrets as $secret) {
             if (hash_equals(self::sign($secret, $parts[0], $parts[2]), $parts[1])) {
                 return $parts[2];
             }
@@ -260,6 +290,18 @@ final class CacheRangesStore implements SharedRangesStoreInterface
         $this->logger->warning('AI guard shared ranges signature mismatch; keeping the last good copy.', ['code' => 'SNAPSHOT_UNREADABLE']);
 
         throw new CatalogException('SNAPSHOT_UNREADABLE', 'The stored AI crawler ranges are not signed with the configured secret.');
+    }
+
+    /**
+     * Refuses every read and write while the secret is too short.
+     *
+     * @throws CatalogException `STORE_SECRET_INVALID`
+     */
+    private function assertUsable(): void
+    {
+        if (!$this->usable) {
+            throw new CatalogException(self::SECRET_INVALID, 'The AI crawler ranges cache secret (catalog.cache_secret, default kernel.secret) must be at least 16 bytes.');
+        }
     }
 
     /**

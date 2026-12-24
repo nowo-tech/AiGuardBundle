@@ -45,8 +45,14 @@ The shared value is signed with `catalog.cache_secret` (default `kernel.secret`,
 `maxmemory-policy noeviction` and no `default_lifetime` (see CONFIGURATION, "Ranges shared across pods").
 
 For every store, a stored ranges document is now checked like a feed: a network broader than /8 (IPv4) or /16 (IPv6)
-refuses it (the worker keeps its last good snapshot, the next sync replaces it), and sources that are no longer in the
-catalog are dropped when it is read.
+refuses it, and sources that are no longer in the catalog are dropped when it is read. A refused `ranges.json` (file
+store) keeps each worker on its last good snapshot, and `catalog:sync` then fails with `SNAPSHOT_UNREADABLE` (it does
+not overwrite a file it cannot read): delete the file and run a full sync. With the shared store a full sync replaces
+a refused value.
+
+With `catalog.store: cache`, a `cache_secret` (or `kernel.secret`) or a `cache_previous_secrets` entry shorter than 16
+bytes fails the container build when it is a literal; one from the environment makes every pod serve the catalog
+without ranges and `catalog:status` exit 1 (`secret_invalid`) instead of failing requests.
 
 ## To 0.2.1
 
