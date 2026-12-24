@@ -106,8 +106,9 @@ php bin/console nowo:ai-guard:catalog:import --accept-change https://openai.com/
 The accepted ranges live in one file per node (`catalog.snapshot_path`, default `var/ai_guard/ranges.json`). Keep it
 on a local file system (workers watch its inode, modification time and size; network file systems may not report
 changes reliably) and run the sync on every node. On several pods without a shared volume (Kubernetes), set
-`catalog.store: cache` with a shared cache pool instead (0.3): one refresher writes the ranges and every pod reads them
-(see [CONFIGURATION.md](CONFIGURATION.md#ranges-shared-across-pods-03)).
+`catalog.store: cache` with a shared cache pool instead (0.3): one refresher (one CronJob with
+`concurrencyPolicy: Forbid`, a full sync first) writes the ranges and every pod reads them; give the pool a dedicated
+Redis database or ACL user without eviction (see [CONFIGURATION.md](CONFIGURATION.md#ranges-shared-across-pods-03)).
 
 ## Schedule the commands
 

@@ -7,6 +7,7 @@ namespace Nowo\AiGuardBundle\Application\Catalog;
 use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogStateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\SharedRangesStoreInterface;
 use Psr\Clock\ClockInterface;
 
 /**
@@ -70,6 +71,16 @@ final readonly class CatalogStatus
         }
 
         return 'ok';
+    }
+
+    /**
+     * 0.3: whether the shared store (`catalog.store: cache`) has no generation marker: nothing was synced yet, or the
+     * pool was flushed or evicted it (a `default_lifetime`, an eviction policy). Pods that read a generation keep their
+     * copy, new pods start without ranges, and partial writers refuse until a full sync runs.
+     */
+    public function sharedMarkerMissing(): bool
+    {
+        return $this->store instanceof SharedRangesStoreInterface && $this->store->stamp() === null;
     }
 
     /**

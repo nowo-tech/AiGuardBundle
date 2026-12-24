@@ -9,6 +9,8 @@ use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use RuntimeException;
 
+use function in_array;
+
 /**
  * A PSR-6 pool around another one (the shared "Redis" of the tests): records the reads and the saved keys in order,
  * runs a hook before a save (to interleave two refreshers), and can fail like an unreachable server: `broken` throws
@@ -24,6 +26,9 @@ final class HookedCachePool implements CacheItemPoolInterface
 
     public bool $broken = false;
 
+    /** @var list<string> keys whose reads throw (the rest answer) */
+    public array $brokenKeys = [];
+
     public bool $refuse = false;
 
     /** @var (Closure(string): void)|null */
@@ -36,6 +41,9 @@ final class HookedCachePool implements CacheItemPoolInterface
     public function getItem(string $key): CacheItemInterface
     {
         $this->fail();
+        if (in_array($key, $this->brokenKeys, true)) {
+            throw new RuntimeException('Read timeout: redis://user:hunter2@redis.internal:6379');
+        }
         $this->reads[] = $key;
 
         return $this->inner->getItem($key);

@@ -6,11 +6,13 @@ namespace Nowo\AiGuardBundle\Infrastructure\Catalog;
 
 use DateTimeImmutable;
 use JsonException;
+use Nowo\AiGuardBundle\Application\Catalog\PlausibilityGate;
 use Nowo\AiGuardBundle\Domain\Catalog\IpRangeSet;
 use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
 use Nowo\AiGuardBundle\Domain\Catalog\SourceRanges;
 use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
 use Nowo\AiGuardBundle\Domain\Exception\InvalidValueException;
+use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 
 use function is_array;
 use function is_int;
@@ -60,11 +62,18 @@ final class RangesJsonCodec
     /**
      * The ranges of a document, by source URL.
      *
+     * 0.3 (audit ZPP-2): a network broader than the feed floor ({@see PlausibilityGate::MIN_PREFIX_V4} /
+     * {@see PlausibilityGate::MIN_PREFIX_V6}) refuses the whole document, as the sync refuses such a feed; with
+     * `$allowedUrls`, a source that is not one of them (not a catalog source, nor the `rdns:` source of a catalog
+     * entry) is dropped.
+     *
+     * @param array<string, true>|null $allowedUrls source URLs kept (null = every URL)
+     *
      * @throws CatalogException `SNAPSHOT_UNREADABLE`
      *
      * @return array<string, SourceRanges>
      */
-    public static function decode(string $body): array
+    public static function decode(string $body, ?array $allowedUrls = null): array
     {
         try {
             $data = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
@@ -76,11 +85,37 @@ final class RangesJsonCodec
         }
         $ranges = [];
         foreach ($data['sources'] as $source) {
-            $item                       = self::source($source);
-            $ranges[$item->source->url] = $item;
+            $item = self::source($source);
+            foreach ($item->ranges->networks() as $network) {
+                if ($network->prefix < ($network->isIpv6() ? PlausibilityGate::MIN_PREFIX_V6 : PlausibilityGate::MIN_PREFIX_V4)) {
+                    throw new CatalogException('SNAPSHOT_UNREADABLE', 'The stored AI crawler ranges hold an implausibly broad network.');
+                }
+            }
+            if ($allowedUrls === null || isset($allowedUrls[$item->source->url])) {
+                $ranges[$item->source->url] = $item;
+            }
         }
 
         return $ranges;
+    }
+
+    /**
+     * The source URLs a stored document may hold: every range source of the catalog and the `rdns:` source of every
+     * entry.
+     *
+     * @return array<string, true>
+     */
+    public static function allowedUrls(CatalogDataInterface $data): array
+    {
+        $urls = [];
+        foreach ($data->entries() as $entry) {
+            $urls[RangeSource::rdns($entry->id)->url] = true;
+            foreach ($entry->rangeSources as $source) {
+                $urls[$source->url] = true;
+            }
+        }
+
+        return $urls;
     }
 
     /**

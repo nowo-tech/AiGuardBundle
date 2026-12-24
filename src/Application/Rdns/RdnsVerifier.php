@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Application\Rdns;
 
 use DateTimeImmutable;
+use Nowo\AiGuardBundle\Application\Catalog\RangesBase;
 use Nowo\AiGuardBundle\Domain\Catalog\CatalogEntry;
 use Nowo\AiGuardBundle\Domain\Catalog\IpRangeSet;
 use Nowo\AiGuardBundle\Domain\Catalog\RangeSource;
@@ -237,15 +238,20 @@ final readonly class RdnsVerifier
 
     /**
      * Writes the synthetic sources over the ranges as they are stored now (a sync may have replaced vendor ranges
-     * meanwhile); an entry without verified addresses loses its source.
+     * meanwhile); an entry without verified addresses loses its source. Refuses over an emptied shared store.
      *
      * @param array<string, array<string, int>> $verified
      */
     private function save(array $verified): void
     {
-        $now    = $this->clock->now();
+        $now  = $this->clock->now();
+        $base = RangesBase::load($this->ranges);
+        if ($base === null) {
+            // An emptied shared store: publishing only the synthetic sources would wipe every vendor range (ZPP-1).
+            throw RangesBase::empty();
+        }
         $ranges = [];
-        foreach ($this->ranges->load() as $url => $item) {
+        foreach ($base as $url => $item) {
             if ($item->source->rdnsEntry() === null) {
                 $ranges[$url] = $item;
             }

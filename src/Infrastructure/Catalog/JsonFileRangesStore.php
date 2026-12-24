@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Infrastructure\Catalog;
 
 use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
+use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
 
 use function bin2hex;
@@ -33,8 +34,10 @@ final readonly class JsonFileRangesStore implements RangesStoreInterface
 {
     /**
      * Creates the json file ranges store.
+     *
+     * @param CatalogDataInterface|null $data 0.3: the catalog whose sources a stored file may hold (null = any)
      */
-    public function __construct(private string $path)
+    public function __construct(private string $path, private ?CatalogDataInterface $data = null)
     {
     }
 
@@ -49,7 +52,7 @@ final readonly class JsonFileRangesStore implements RangesStoreInterface
         $body = @file_get_contents($this->path);
 
         // An unreadable file decodes as an empty document: SNAPSHOT_UNREADABLE.
-        return RangesJsonCodec::decode(is_string($body) ? $body : '');
+        return RangesJsonCodec::decode(is_string($body) ? $body : '', $this->data instanceof CatalogDataInterface ? RangesJsonCodec::allowedUrls($this->data) : null);
     }
 
     /**

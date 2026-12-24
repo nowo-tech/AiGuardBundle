@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Nowo\AiGuardBundle\Infrastructure\Catalog;
 
 use JsonException;
+use Nowo\AiGuardBundle\Domain\Catalog\SourceRanges;
 use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
-use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
+use Nowo\AiGuardBundle\Domain\Port\SharedRangesStoreInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -15,39 +17,47 @@ use Throwable;
 use function count;
 use function explode;
 use function hash;
+use function hash_equals;
+use function hash_hmac;
 use function is_string;
 use function microtime;
 use function preg_match;
 use function sprintf;
+use function strlen;
 use function substr;
 
 /**
  * The accepted vendor ranges in a shared PSR-6 cache pool (0.3, Beacon spec 298: several pods, one set of ranges;
  * `catalog.store: cache`). Two items:
  *
- * - `<key>`: **one** string holding the generation, a newline and the whole ranges document (the JSON of the file
- *   store, which never contains a raw newline), written with a single `save()`, so a reader gets the previous value or
- *   the new one, never half of one;
+ * - `<key>`: **one** string, `<generation>\n<HMAC>\n<document>` (the document is the JSON of the file store, which
+ *   never contains a raw newline), written with a single `save()`, so a reader gets the previous value or the new one,
+ *   never half of one;
  * - `<key>.generation`: the generation alone, a short string, written **after** the data. It is the cheap stamp a pod
  *   reads at most every `catalog.refresh_seconds` (one small GET) before it reads the data.
  *
- * The generation is `<unix microseconds, 16 digits>-<first 16 hex of the SHA-256 of the document>`: it grows with time
- * and differs whenever the content or the write differ. Two refreshers at once each write a complete value, data then
- * marker; whichever data write lands last is what every pod reads, and a marker that names the other write only makes
- * a pod read the data once more (the snapshot provider rebuilds only when the content changed).
+ * The generation is `<unix microseconds, 16 digits>-<first 16 hex of the SHA-256 of the document>`: an opaque stamp,
+ * only ever compared for equality (the clocks of the writing pods need not agree). Two refreshers at once each write a
+ * complete value, data then marker; whichever data write lands last is what every pod reads.
  *
- * Failures. A pool that throws is `SNAPSHOT_UNAVAILABLE`; a failed `save()` is `SNAPSHOT_UNWRITABLE`. A miss is
- * "nothing saved yet" and answers `[]`, exactly like a missing ranges file, so a refresher whose shared copy was evicted
- * or flushed fetches every source again instead of failing for ever. Symfony's adapters report an unreachable server
- * as a miss, though, so the instance the snapshot provider reads through is built with `$keepLastGood`: once it has
- * read a generation, a miss is `SNAPSHOT_UNAVAILABLE` too, and the provider keeps its last good compiled copy (before
- * the first generation it still answers `[]`: the catalog without ranges, as with a missing file). Logs carry the
- * error code and the exception class only (never the pool's message, which may hold a DSN).
+ * Trust (audit ZPP-2, ZPP-3): the pool is a wider trust domain than a node's `var/`, so a value is accepted only when it
+ * is at most `$maxBytes` long (checked before anything is decoded), its HMAC-SHA256 over generation and document
+ * matches `$secret` (or one of `$previousSecrets`, during a rotation), and every network passes the feed floor (/8
+ * IPv4, /16 IPv6). Sources outside the catalog are dropped. Anything else is `SNAPSHOT_UNREADABLE`.
+ *
+ * Misses (audit ZPP-1). A pool that throws is `SNAPSHOT_UNAVAILABLE`. A data miss while the marker exists means the
+ * data was lost or not read (eviction, a timeout the adapter reports as a miss): `SNAPSHOT_UNAVAILABLE`, for every
+ * caller. Only data and marker both missing is "nothing stored": {@see self::load()} answers `[]` (like a missing
+ * file) and {@see self::loadBase()} null, so partial writers refuse and only a complete full sync publishes. Symfony's
+ * adapters report a server that is down as misses on both items, so the instance the snapshot provider reads through
+ * is built with `$keepLastGood`: once it has read a generation, any miss is `SNAPSHOT_UNAVAILABLE` and the provider
+ * keeps its last good compiled copy. Logs carry the error code and the exception class only (never the pool's message,
+ * which may hold a DSN).
  *
  * Worker-safe: the pool is the shared state; the only property written is whether this instance has read or written a
  * generation, a process-wide fact about the shared store, never request data (nothing to reset).
  */
-final class CacheRangesStore implements RangesStoreInterface
+final class CacheRangesStore implements SharedRangesStoreInterface
 {
     /** Default key of the data item (the marker is `<key>.generation`). */
     public const DEFAULT_KEY = 'nowo_ai_guard.ranges';
@@ -55,63 +65,73 @@ final class CacheRangesStore implements RangesStoreInterface
     /** Suffix of the marker item. */
     public const MARKER_SUFFIX = '.generation';
 
-    /** Accepted keys (PSR-6 safe characters). */
-    public const KEY_PATTERN = '/^[A-Za-z0-9_.]{1,64}$/D';
+    /** Accepted keys: PSR-6 safe characters, short enough that the marker key stays within 64 characters. */
+    public const KEY_PATTERN = '/^[A-Za-z0-9_.]{1,53}$/D';
+
+    /** Default bound of a stored value (2 MiB: about ten times a realistic catalogue). */
+    public const DEFAULT_MAX_BYTES = 2_097_152;
+
+    /** Shortest accepted signing secret. */
+    public const MIN_SECRET_BYTES = 16;
 
     /** A generation: 16 digits of microseconds, a dash, 16 hex characters. */
     private const GENERATION_PATTERN = '/^[0-9]{16}-[0-9a-f]{16}$/D';
+
+    /** An HMAC-SHA256 in hex. */
+    private const HMAC_PATTERN = '/^[0-9a-f]{64}$/D';
 
     private bool $seen = false;
 
     /**
      * Creates the cache ranges store.
      *
-     * @param CacheItemPoolInterface $pool shared pool (Redis, Memcached, PDO…; not a per-pod filesystem or APCu pool)
-     * @param string $key data item key; the marker is `<key>.generation`
+     * @param CacheItemPoolInterface $pool shared pool (a dedicated Redis database or ACL user, Memcached, PDO…; not a
+     *                                     per-pod filesystem or APCu pool)
+     * @param string $secret key of the HMAC that signs every stored value (`catalog.cache_secret`, ≥ 16 bytes)
+     * @param string $key data item key (at most 53 characters); the marker is `<key>.generation`
      * @param bool $keepLastGood true for the read path: a miss after a generation was read is `SNAPSHOT_UNAVAILABLE`
+     * @param list<string> $previousSecrets keys still accepted on read during a rotation (never used to sign)
+     * @param int $maxBytes largest stored value accepted, checked before decoding (`catalog.cache_max_bytes`)
+     * @param CatalogDataInterface|null $data the catalog whose sources a stored value may hold (null = any)
      *
-     * @throws CatalogException `STORE_KEY_INVALID` for a key outside {@see self::KEY_PATTERN}
+     * @throws CatalogException `STORE_KEY_INVALID` for a key outside {@see self::KEY_PATTERN}, `STORE_SECRET_INVALID`
+     *                          for a secret shorter than {@see self::MIN_SECRET_BYTES} bytes
      */
     public function __construct(
         private readonly CacheItemPoolInterface $pool,
+        private readonly string $secret,
         private readonly string $key = self::DEFAULT_KEY,
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly bool $keepLastGood = false,
+        private readonly array $previousSecrets = [],
+        private readonly int $maxBytes = self::DEFAULT_MAX_BYTES,
+        private readonly ?CatalogDataInterface $data = null,
     ) {
         if (preg_match(self::KEY_PATTERN, $key) !== 1) {
-            throw new CatalogException('STORE_KEY_INVALID', 'The AI crawler ranges cache key must be 1 to 64 letters, digits, "_" or ".".');
+            throw new CatalogException('STORE_KEY_INVALID', 'The AI crawler ranges cache key must be 1 to 53 letters, digits, "_" or ".".');
+        }
+        if (strlen($secret) < self::MIN_SECRET_BYTES) {
+            throw new CatalogException('STORE_SECRET_INVALID', 'The AI crawler ranges cache secret must be at least 16 bytes.');
         }
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws CatalogException `SNAPSHOT_UNAVAILABLE` (pool down; with `$keepLastGood` also a miss after a generation),
-     *                          `SNAPSHOT_UNREADABLE` (a value that is not a ranges document)
+     * @throws CatalogException `SNAPSHOT_UNAVAILABLE` (pool down, data lost while the marker exists; with
+     *                          `$keepLastGood` any miss after a generation), `SNAPSHOT_UNREADABLE` (a refused value)
      */
     public function load(): array
     {
-        try {
-            $item = $this->pool->getItem($this->key);
-            $hit  = $item->isHit();
-            $raw  = $hit ? $item->get() : null;
-        } catch (Throwable $exception) {
-            throw $this->unavailable($exception);
-        }
-        if (!$hit) {
-            if ($this->keepLastGood && $this->seen) {
-                $this->logger->warning('AI guard shared ranges missing from the cache pool; keeping the last good copy.', ['code' => 'SNAPSHOT_UNAVAILABLE']);
+        return $this->read() ?? [];
+    }
 
-                throw new CatalogException('SNAPSHOT_UNAVAILABLE', 'The shared AI crawler ranges are not available.');
-            }
-
-            return [];
-        }
-        [, $document] = self::unpack($raw);
-        $ranges       = RangesJsonCodec::decode($document);
-        $this->seen   = true; // @igor-ignore - process-wide fact about the shared store (a generation exists); never request data
-
-        return $ranges;
+    /**
+     * {@inheritDoc}
+     */
+    public function loadBase(): ?array
+    {
+        return $this->read();
     }
 
     /**
@@ -119,14 +139,19 @@ final class CacheRangesStore implements RangesStoreInterface
      *
      * Writes the data item, then the marker; each is one `save()`.
      *
-     * @throws CatalogException `SNAPSHOT_UNWRITABLE`
+     * @throws CatalogException `SNAPSHOT_UNWRITABLE` (also for a value over `$maxBytes`, which no pod would accept)
      * @throws JsonException
      */
     public function save(array $ranges): void
     {
         $document   = RangesJsonCodec::encode($ranges);
         $generation = self::generation($document);
-        $value      = $generation . "\n" . $document;
+        $value      = $generation . "\n" . self::sign($this->secret, $generation, $document) . "\n" . $document;
+        if (strlen($value) > $this->maxBytes) {
+            $this->logger->warning('AI guard shared ranges larger than catalog.cache_max_bytes; not written.', ['code' => 'SNAPSHOT_UNWRITABLE', 'bytes' => strlen($value)]);
+
+            throw new CatalogException('SNAPSHOT_UNWRITABLE', 'The AI crawler ranges are larger than catalog.cache_max_bytes.');
+        }
         try {
             $data   = $this->pool->getItem($this->key)->set($value);
             $marker = $this->pool->getItem($this->key . self::MARKER_SUFFIX)->set($generation);
@@ -163,29 +188,92 @@ final class CacheRangesStore implements RangesStoreInterface
     }
 
     /**
-     * Generation of a document written now.
+     * Generation of a document written now: an opaque stamp, compared for equality only.
      */
     public static function generation(string $document): string
     {
-        // Wall-clock microseconds (comparable across pods), then the content hash.
         return sprintf('%016d-%s', (int) (microtime(true) * 1_000_000), substr(hash('sha256', $document), 0, 16));
     }
 
     /**
-     * Generation and document of a stored value.
+     * HMAC-SHA256 (hex) of a stored value.
+     */
+    public static function sign(string $secret, string $generation, string $document): string
+    {
+        return hash_hmac('sha256', $generation . "\n" . $document, $secret);
+    }
+
+    /**
+     * The stored ranges, or null when data and marker are both missing.
+     *
+     * @throws CatalogException
+     *
+     * @return array<string, SourceRanges>|null
+     */
+    private function read(): ?array
+    {
+        try {
+            $item = $this->pool->getItem($this->key);
+            $hit  = $item->isHit();
+            $raw  = $hit ? $item->get() : null;
+        } catch (Throwable $exception) {
+            throw $this->unavailable($exception);
+        }
+        if (!$hit) {
+            // After a generation was read (reader), or while the marker remains (data lost or not read, audit ZPP-1),
+            // a miss is not "nothing stored".
+            if (($this->keepLastGood && $this->seen) || $this->markerExists()) {
+                $this->logger->warning('AI guard shared ranges missing from the cache pool; keeping the last good copy.', ['code' => 'SNAPSHOT_UNAVAILABLE']);
+
+                throw new CatalogException('SNAPSHOT_UNAVAILABLE', 'The shared AI crawler ranges are not available.');
+            }
+
+            return null;
+        }
+        $ranges     = RangesJsonCodec::decode($this->verified($raw), $this->data instanceof CatalogDataInterface ? RangesJsonCodec::allowedUrls($this->data) : null);
+        $this->seen = true; // @igor-ignore - process-wide fact about the shared store (a generation exists); never request data
+
+        return $ranges;
+    }
+
+    /**
+     * The document of a stored value whose size and signature are right.
      *
      * @throws CatalogException `SNAPSHOT_UNREADABLE`
-     *
-     * @return array{0: string, 1: string}
      */
-    private static function unpack(mixed $raw): array
+    private function verified(mixed $raw): string
     {
-        $parts = is_string($raw) ? explode("\n", $raw, 2) : [];
-        if (count($parts) !== 2 || preg_match(self::GENERATION_PATTERN, $parts[0]) !== 1) {
+        if (is_string($raw) && strlen($raw) > $this->maxBytes) {
+            $this->logger->warning('AI guard shared ranges larger than catalog.cache_max_bytes; keeping the last good copy.', ['code' => 'SNAPSHOT_UNREADABLE', 'bytes' => strlen($raw)]);
+
+            throw new CatalogException('SNAPSHOT_UNREADABLE', 'The stored AI crawler ranges are larger than catalog.cache_max_bytes.');
+        }
+        $parts = is_string($raw) ? explode("\n", $raw, 3) : [];
+        if (count($parts) !== 3 || preg_match(self::GENERATION_PATTERN, $parts[0]) !== 1 || preg_match(self::HMAC_PATTERN, $parts[1]) !== 1) {
             throw new CatalogException('SNAPSHOT_UNREADABLE', 'The stored AI crawler ranges cannot be read.');
         }
+        foreach ([$this->secret, ...$this->previousSecrets] as $secret) {
+            if (hash_equals(self::sign($secret, $parts[0], $parts[2]), $parts[1])) {
+                return $parts[2];
+            }
+        }
+        $this->logger->warning('AI guard shared ranges signature mismatch; keeping the last good copy.', ['code' => 'SNAPSHOT_UNREADABLE']);
 
-        return [$parts[0], $parts[1]];
+        throw new CatalogException('SNAPSHOT_UNREADABLE', 'The stored AI crawler ranges are not signed with the configured secret.');
+    }
+
+    /**
+     * Whether the generation marker exists.
+     *
+     * @throws CatalogException `SNAPSHOT_UNAVAILABLE` when the pool throws
+     */
+    private function markerExists(): bool
+    {
+        try {
+            return $this->pool->getItem($this->key . self::MARKER_SUFFIX)->isHit();
+        } catch (Throwable $exception) {
+            throw $this->unavailable($exception);
+        }
     }
 
     /**

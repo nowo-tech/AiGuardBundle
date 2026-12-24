@@ -17,6 +17,7 @@ use Nowo\AiGuardBundle\Domain\Port\CatalogDataInterface;
 use Nowo\AiGuardBundle\Domain\Port\CatalogStateStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesFetcherInterface;
 use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
+use Nowo\AiGuardBundle\Domain\Port\SharedRangesStoreInterface;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -65,7 +66,8 @@ final readonly class CatalogSync
     {
         $now      = $this->clock->now();
         $sources  = $this->sources($onlyUrl);
-        $accepted = $this->store->load();
+        $base     = $this->base($onlyUrl === null);
+        $accepted = $base ?? [];
         $states   = [];
         $updated  = [];
         $failed   = [];
@@ -92,7 +94,8 @@ final readonly class CatalogSync
             }
         }
 
-        return $this->finish($accepted, $states, $updated, $failed, $dryRun);
+        // Over an empty shared store only a full sync whose feeds all succeeded publishes (audit ZPP-1).
+        return $this->finish($accepted, $states, $updated, $failed, $dryRun, $base !== null || ($onlyUrl === null && $failed === [] && $this->outboundEnabled));
     }
 
     /**
@@ -110,11 +113,12 @@ final readonly class CatalogSync
         if (!$source->isSupported()) {
             throw new CatalogException('FORMAT_NOT_SUPPORTED', 'This source format cannot be imported by this version.');
         }
-        $accepted = $this->store->load();
+        $base     = RangesBase::load($this->store);
+        $accepted = $base ?? [];
         $state    = $this->accept($source, $body, $accepted, $this->clock->now(), true, $acceptChange);
         $ok       = $state->status === CatalogState::OK;
 
-        return $this->finish($accepted, [$state], $ok ? [$url] : [], $state->status === CatalogState::FAILED ? [$url] : [], $dryRun);
+        return $this->finish($accepted, [$state], $ok ? [$url] : [], $state->status === CatalogState::FAILED ? [$url] : [], $dryRun, $base !== null);
     }
 
     /**
@@ -163,11 +167,17 @@ final readonly class CatalogSync
      * @param list<CatalogState> $states
      * @param list<string> $updated
      * @param list<string> $failed
+     * @param bool $publishable false over an empty shared store when the run would publish only part of the set
+     *
+     * @throws CatalogException `SNAPSHOT_EMPTY` when not publishable
      */
-    private function finish(array $accepted, array $states, array $updated, array $failed, bool $dryRun): SyncReport
+    private function finish(array $accepted, array $states, array $updated, array $failed, bool $dryRun, bool $publishable = true): SyncReport
     {
         if ($dryRun) {
             return new SyncReport(self::version($this->data->version(), $accepted), $states, true);
+        }
+        if (!$publishable) {
+            throw RangesBase::empty();
         }
         $accepted = self::withStoredRdns($accepted, $this->store);
         $version  = self::version($this->data->version(), $accepted);
@@ -195,6 +205,27 @@ final readonly class CatalogSync
     }
 
     /**
+     * The copy a sync updates. A full sync over a shared value that is refused (wrong signature, too large,
+     * implausible) starts from nothing, as over an emptied store: only a complete run then publishes, replacing it.
+     *
+     * @throws CatalogException
+     *
+     * @return array<string, SourceRanges>|null
+     */
+    private function base(bool $full): ?array
+    {
+        try {
+            return RangesBase::load($this->store);
+        } catch (CatalogException $exception) {
+            if ($full && $this->store instanceof SharedRangesStoreInterface && $exception->errorCode() === 'SNAPSHOT_UNREADABLE') {
+                return null;
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
      * The accepted ranges with the reverse-DNS sources (0.2.1) as they are stored now: the verify run may have
      * written them while the feeds were fetched, so they are read again just before the save instead of being
      * written back from the copy loaded at the start. An unreadable store keeps the loaded copy.
@@ -206,8 +237,12 @@ final readonly class CatalogSync
     public static function withStoredRdns(array $accepted, RangesStoreInterface $store): array
     {
         try {
-            $stored = $store->load();
+            $stored = RangesBase::load($store);
         } catch (CatalogException) {
+            return $accepted;
+        }
+        if ($stored === null) {
+            // An emptied shared store: keep the copy loaded at the start (audit ZPP-1), never drop its verifications.
             return $accepted;
         }
         foreach ($accepted as $url => $ranges) {

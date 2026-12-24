@@ -50,6 +50,11 @@ final class CatalogStatusCommand extends Command
         }
         $io->table(['Source', 'Entries', 'Accepted', 'Networks', 'Last sync', 'Error', ''], $rows);
         $overall = CatalogStatus::overall($sources);
+        if ($this->status->sharedMarkerMissing()) {
+            // 0.3 (Q-K8S-4): a flushed or expired shared pool; a CronJob or an alert can trigger a full sync on it.
+            $overall = 'degraded';
+            $io->warning('The shared ranges generation marker is missing (never synced, or the cache pool flushed, evicted or expired it): run a full nowo:ai-guard:catalog:sync.');
+        }
         $io->writeln('Catalog data ' . $this->status->dataVersion() . ': ' . $overall);
 
         return $overall === 'ok' ? CommandExit::OK : CommandExit::FAILURE;

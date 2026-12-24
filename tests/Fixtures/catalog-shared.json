@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "catalog_version": "9.1.0",
+  "operators": [
+    {"id": "openai", "group": "ai"}
+  ],
+  "entries": [
+    {
+      "id": "openai.gptbot", "operator": "openai", "product": "GPTBot", "purpose": "training",
+      "ua_tokens": ["GPTBot"], "robots_tokens": ["GPTBot"], "control_token": false, "honours_robots": "yes",
+      "verification": {"ranges": [{"url": "https://openai.com/gptbot.json", "format": "prefixes_json"}], "dns_suffixes": [], "signature_agent": null},
+      "source": {"quality": "vendor"}
+    }
+  ]
+}

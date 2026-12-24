@@ -31,6 +31,8 @@ use function substr;
  */
 final class CacheRangesStoreTest extends TestCase
 {
+    private const SECRET = 'cache-ranges-unit-secret-0123456789';
+
     private HookedCachePool $pool;
 
     protected function setUp(): void
@@ -41,7 +43,7 @@ final class CacheRangesStoreTest extends TestCase
     #[Test]
     public function roundTripsWithADataItemThenAMarker(): void
     {
-        $store = new CacheRangesStore($this->pool);
+        $store = new CacheRangesStore($this->pool, self::SECRET);
         self::assertSame([], $store->load(), 'nothing saved: like a missing file');
         self::assertNull($store->stamp());
 
@@ -51,14 +53,14 @@ final class CacheRangesStoreTest extends TestCase
         self::assertNotNull($stamp);
         self::assertSame(1, preg_match('/^[0-9]{16}-[0-9a-f]{16}$/D', $stamp));
 
-        $loaded = (new CacheRangesStore($this->pool))->load();
+        $loaded = (new CacheRangesStore($this->pool, self::SECRET))->load();
         self::assertSame([Make::TRAIN_URL, Make::SEARCH_URL, Make::AGENT_URL], array_keys($loaded));
         self::assertTrue($loaded[Make::TRAIN_URL]->ranges->contains('2001:db8:1::1'));
         self::assertSame('h1', $loaded[Make::TRAIN_URL]->contentHash);
         self::assertSame(Make::NOW, $loaded[Make::TRAIN_URL]->fetchedAt->format('Y-m-d H:i:s'));
 
         // A custom key keeps its own pair of items.
-        $other = new CacheRangesStore($this->pool, 'tenant_a.ranges');
+        $other = new CacheRangesStore($this->pool, self::SECRET, 'tenant_a.ranges');
         self::assertSame([], $other->load());
         $other->save([]);
         self::assertSame([], $other->load());
@@ -81,14 +83,16 @@ final class CacheRangesStoreTest extends TestCase
         $this->expectException(CatalogException::class);
         $this->expectExceptionMessage('cache key');
 
-        new CacheRangesStore($this->pool, 'a{b}');
+        new CacheRangesStore($this->pool, self::SECRET, 'a{b}');
     }
 
     #[Test]
     public function aValueThatIsNotARangesDocumentIsUnreadable(): void
     {
-        $store = new CacheRangesStore($this->pool);
-        foreach (['no newline', "bad-generation\n{}", "0000000000000001-0123456789abcdef\n{\"format\":2}", 42] as $value) {
+        $store      = new CacheRangesStore($this->pool, self::SECRET);
+        $generation = '0000000000000001-0123456789abcdef';
+        $signed     = static fn (string $document): string => $generation . "\n" . CacheRangesStore::sign(self::SECRET, $generation, $document) . "\n" . $document;
+        foreach (['no newline', "bad-generation\nx\n{}", $generation . "\nnot-an-hmac\n{}", $signed('{"format":2}'), $signed('not json'), 42] as $value) {
             $this->pool->inner->save($this->pool->inner->getItem('nowo_ai_guard.ranges')->set($value));
             try {
                 $store->load();
@@ -105,7 +109,7 @@ final class CacheRangesStoreTest extends TestCase
     public function anUnreachablePoolFailsNeutrallyAndOnlyAfterAGenerationWasSeen(): void
     {
         $logger = new ContextLogger();
-        $store  = new CacheRangesStore($this->pool, logger: $logger, keepLastGood: true);
+        $store  = new CacheRangesStore($this->pool, self::SECRET, logger: $logger, keepLastGood: true);
         $store->save(Make::ranges());
 
         $this->pool->broken = true;
@@ -136,13 +140,133 @@ final class CacheRangesStoreTest extends TestCase
         } catch (CatalogException $exception) {
             self::assertSame('SNAPSHOT_UNAVAILABLE', $exception->errorCode());
         }
-        // A reader that never saw a generation (a fresh pod) and every writer read "nothing saved": the catalog without
-        // ranges, and a refresher fetches every source again after an eviction.
-        self::assertSame([], (new CacheRangesStore($this->pool, keepLastGood: true))->load());
-        $writer = new CacheRangesStore($this->pool);
+        // Data and marker both gone (a flush): a fresh pod reads the catalog without ranges; a writer reads "nothing
+        // stored" (load [] like a missing file, loadBase null so partial writers refuse).
+        self::assertSame([], (new CacheRangesStore($this->pool, self::SECRET, keepLastGood: true))->load());
+        $writer = new CacheRangesStore($this->pool, self::SECRET);
         $writer->save(Make::ranges());
         $this->pool->inner->clear();
         self::assertSame([], $writer->load());
+        self::assertNull($writer->loadBase());
+    }
+
+    #[Test]
+    public function lostDataWithItsMarkerIsUnavailableForEveryWriter(): void
+    {
+        $writer = new CacheRangesStore($this->pool, self::SECRET);
+        $writer->save(Make::ranges());
+        $this->pool->inner->deleteItem('nowo_ai_guard.ranges');
+        foreach ([$writer, new CacheRangesStore($this->pool, self::SECRET)] as $store) {
+            foreach ([$store->load(...), $store->loadBase(...)] as $read) {
+                try {
+                    $read();
+                    self::fail('Expected SNAPSHOT_UNAVAILABLE.');
+                } catch (CatalogException $exception) {
+                    self::assertSame('SNAPSHOT_UNAVAILABLE', $exception->errorCode());
+                }
+            }
+        }
+        // The marker check itself fails: unavailable too.
+        $this->pool->brokenKeys = ['nowo_ai_guard.ranges.generation'];
+        try {
+            $writer->loadBase();
+            self::fail('Expected SNAPSHOT_UNAVAILABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNAVAILABLE', $exception->errorCode());
+        }
+    }
+
+    #[Test]
+    public function aValueSignedWithAnotherSecretIsRefusedUntilItIsAPreviousSecret(): void
+    {
+        $logger = new ContextLogger();
+        (new CacheRangesStore($this->pool, 'the-old-secret-of-the-pool-0123'))->save(Make::ranges());
+        try {
+            (new CacheRangesStore($this->pool, self::SECRET, logger: $logger))->load();
+            self::fail('Expected SNAPSHOT_UNREADABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNREADABLE', $exception->errorCode());
+        }
+        self::assertStringContainsString('signature mismatch', $logger->dump());
+        self::assertStringNotContainsString('the-old-secret', $logger->dump());
+
+        // Rotation: the old secret is still accepted on read; the next write signs with the new one only.
+        $rotating = new CacheRangesStore($this->pool, self::SECRET, previousSecrets: ['the-old-secret-of-the-pool-0123']);
+        self::assertCount(3, $rotating->load());
+        $rotating->save(Make::ranges());
+        self::assertCount(3, (new CacheRangesStore($this->pool, self::SECRET))->load());
+        try {
+            (new CacheRangesStore($this->pool, 'the-old-secret-of-the-pool-0123'))->load();
+            self::fail('Expected SNAPSHOT_UNREADABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNREADABLE', $exception->errorCode());
+        }
+    }
+
+    #[Test]
+    public function aShortSecretIsRefused(): void
+    {
+        $this->expectException(CatalogException::class);
+        $this->expectExceptionMessage('at least 16 bytes');
+
+        new CacheRangesStore($this->pool, 'short');
+    }
+
+    #[Test]
+    public function aValueOverMaxBytesIsRefusedBeforeDecodingAndNeverWritten(): void
+    {
+        $logger = new ContextLogger();
+        $small  = new CacheRangesStore($this->pool, self::SECRET, logger: $logger, maxBytes: 200);
+        try {
+            $small->save(Make::ranges());
+            self::fail('Expected SNAPSHOT_UNWRITABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNWRITABLE', $exception->errorCode());
+        }
+        self::assertSame([], $this->pool->saved, 'nothing written');
+
+        (new CacheRangesStore($this->pool, self::SECRET))->save(Make::ranges());
+        try {
+            $small->load();
+            self::fail('Expected SNAPSHOT_UNREADABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNREADABLE', $exception->errorCode());
+        }
+        self::assertStringContainsString('larger than catalog.cache_max_bytes', $logger->dump());
+    }
+
+    #[Test]
+    public function aBroadNetworkRefusesTheValueAndUnknownSourcesAreDropped(): void
+    {
+        $writer                  = new CacheRangesStore($this->pool, self::SECRET);
+        $broad                   = Make::ranges();
+        $broad[Make::SEARCH_URL] = new SourceRanges(new RangeSource(Make::SEARCH_URL, RangeSource::PREFIXES_JSON), IpRangeSet::fromStrings(['0.0.0.0/1']), new DateTimeImmutable(Make::NOW), 'hx');
+        $writer->save($broad);
+        try {
+            $writer->load();
+            self::fail('Expected SNAPSHOT_UNREADABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNREADABLE', $exception->errorCode());
+        }
+        $broad[Make::SEARCH_URL] = new SourceRanges(new RangeSource(Make::SEARCH_URL, RangeSource::PREFIXES_JSON), IpRangeSet::fromStrings(['2001::/15']), new DateTimeImmutable(Make::NOW), 'hx');
+        $writer->save($broad);
+        try {
+            $writer->load();
+            self::fail('Expected SNAPSHOT_UNREADABLE.');
+        } catch (CatalogException $exception) {
+            self::assertSame('SNAPSHOT_UNREADABLE', $exception->errorCode());
+        }
+
+        $extra                               = Make::ranges();
+        $extra['https://attacker.example/x'] = new SourceRanges(new RangeSource('https://attacker.example/x', RangeSource::PREFIXES_JSON), IpRangeSet::fromStrings(['192.0.2.0/24']), new DateTimeImmutable(Make::NOW), 'hy');
+        $rdns                                = RangeSource::rdns('acme.trainbot');
+        $extra[$rdns->url]                   = new SourceRanges($rdns, IpRangeSet::fromStrings(['192.0.2.9']), new DateTimeImmutable(Make::NOW), 'hz', ['192.0.2.9' => 1]);
+        $unknown                             = RangeSource::rdns('nobody.bot');
+        $extra[$unknown->url]                = new SourceRanges($unknown, IpRangeSet::fromStrings(['192.0.2.8']), new DateTimeImmutable(Make::NOW), 'hw', ['192.0.2.8' => 1]);
+        $writer->save($extra);
+        self::assertCount(6, $writer->load(), 'without a catalog every source is kept');
+        $read = (new CacheRangesStore($this->pool, self::SECRET, data: new StaticCatalogData()))->load();
+        self::assertSame([Make::TRAIN_URL, Make::SEARCH_URL, Make::AGENT_URL, $rdns->url], array_keys($read));
     }
 
     #[Test]
@@ -152,14 +276,14 @@ final class CacheRangesStoreTest extends TestCase
         $this->expectException(CatalogException::class);
         $this->expectExceptionMessage('cannot be written');
 
-        (new CacheRangesStore($this->pool, logger: new ContextLogger()))->save(Make::ranges());
+        (new CacheRangesStore($this->pool, self::SECRET, logger: new ContextLogger()))->save(Make::ranges());
     }
 
     #[Test]
     public function twoRefreshersAtOnceLeaveOneCompleteValue(): void
     {
-        $a     = new CacheRangesStore($this->pool);
-        $b     = new CacheRangesStore($this->pool);
+        $a     = new CacheRangesStore($this->pool, self::SECRET);
+        $b     = new CacheRangesStore($this->pool, self::SECRET);
         $older = Make::ranges(new DateTimeImmutable('2026-12-16 10:00:00'));
         $newer = [Make::TRAIN_URL => new SourceRanges(new RangeSource(Make::TRAIN_URL, RangeSource::PREFIXES_JSON), IpRangeSet::fromStrings(['10.9.0.0/16']), new DateTimeImmutable(Make::NOW), 'hb')];
         // A writes its data; before its marker, B writes data and marker: A's marker lands last.
@@ -174,7 +298,7 @@ final class CacheRangesStoreTest extends TestCase
         self::assertSame(['nowo_ai_guard.ranges', 'nowo_ai_guard.ranges', 'nowo_ai_guard.ranges.generation', 'nowo_ai_guard.ranges.generation'], $this->pool->saved);
 
         // The data is B's whole value, never a mix; a pod reading it gets exactly B's ranges.
-        $read = (new CacheRangesStore($this->pool))->load();
+        $read = (new CacheRangesStore($this->pool, self::SECRET))->load();
         self::assertSame([Make::TRAIN_URL], array_keys($read));
         self::assertSame('hb', $read[Make::TRAIN_URL]->contentHash);
         self::assertTrue($read[Make::TRAIN_URL]->ranges->contains('10.9.1.1'));
@@ -191,9 +315,9 @@ final class CacheRangesStoreTest extends TestCase
     public function twoPodsShareOnePoolAndCheckTheMarkerAtMostEveryRefreshInterval(): void
     {
         $clock  = new MockClock(Make::NOW);
-        $writer = new CacheRangesStore($this->pool);
-        $podA   = new CompiledSnapshotProvider(new StaticCatalogData(), new CacheRangesStore($this->pool, keepLastGood: true), $clock, 5);
-        $podB   = new CompiledSnapshotProvider(new StaticCatalogData(), new CacheRangesStore($this->pool, keepLastGood: true), $clock, 5);
+        $writer = new CacheRangesStore($this->pool, self::SECRET);
+        $podA   = new CompiledSnapshotProvider(new StaticCatalogData(), new CacheRangesStore($this->pool, self::SECRET, keepLastGood: true), $clock, 5);
+        $podB   = new CompiledSnapshotProvider(new StaticCatalogData(), new CacheRangesStore($this->pool, self::SECRET, keepLastGood: true), $clock, 5);
         self::assertSame([], $podA->current()->sources());
         self::assertSame([], $podB->current()->sources());
 

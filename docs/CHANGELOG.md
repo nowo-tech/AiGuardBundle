@@ -19,11 +19,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   file. `catalog.store: file` (the default) is unchanged. New `Infrastructure\Catalog\CacheRangesStore`, and
   `RangesJsonCodec` (the JSON document, now shared by both stores). New runtime requirement `psr/cache` (already
   installed through `symfony/framework-bundle`).
+- Shared value trust: every value is signed (HMAC-SHA256 over generation and document, `catalog.cache_secret`, default
+  `kernel.secret`, at least 16 bytes; `catalog.cache_previous_secrets` for a rotation) and bounded
+  (`catalog.cache_max_bytes`, default 2 MiB, checked before decoding). A stored value (shared or file) holding a
+  network broader than /8 (IPv4) or /16 (IPv6) is refused, and sources outside the catalog are dropped.
+- No partial publish over a lost shared copy: data missing while its marker remains is `SNAPSHOT_UNAVAILABLE` for
+  every writer; over an empty shared store `catalog:sync --source`, `catalog:import`, the reverse-DNS run and a full
+  sync with a failed feed refuse with the new code `SNAPSHOT_EMPTY`, and only a complete full sync publishes.
+  `catalog:status` warns and exits 1 while the generation marker is missing. New port `SharedRangesStoreInterface`.
 
 ### Documentation
 
 - CONFIGURATION: what the catalog without ranges means (spoof detection fails open, verification fails closed), and
-  the shared ranges section.
+  the shared ranges section (pool isolation, unsupported eviction policies and lifetimes, secret rotation, one
+  CronJob with `concurrencyPolicy: Forbid`: the reverse-DNS lock is per node). `max_age_days` reworded: stale ranges
+  keep verifying and only stop proving spoofs.
 
 ## [0.2.1] - 2026-12-21
 

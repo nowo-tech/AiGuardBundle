@@ -275,7 +275,12 @@ the sync never downloads catalog data, only the range feeds the installed catalo
   and is checked after a later request. Run `rdns:verify` often, and raise `max_candidates` if the table fills.
 - Reverse DNS proves only what the operator's DNS says. A claim of an entry checked by reverse DNS from an unverified
   address stays `declared_bot`; block such claims by purpose if the zone needs it.
-- The ranges file is per node; a node whose sync fails serves older ranges until they go stale.
+- With `catalog.store: file` the ranges file is per node; a node whose sync fails serves older ranges until they go
+  stale. With `catalog.store: cache` (0.3) every pod reads one signed copy from the shared pool: whoever can write the
+  pool with the signing key decides the verified ranges of every pod, so the pool needs a dedicated database or ACL
+  user, and `cache_secret` is a secret like `kernel.secret`. A flushed or evicted pool leaves each pod on its last good
+  copy until a full sync republishes it.
+- Ranges older than `max_age_days` still verify the addresses they list; they only stop proving spoofs.
 - Allow entries reach the other nodes at their next compile (every minute when scheduled); a revoked entry keeps
   working there until then.
 - An appeal link can be shared: anyone holding it can send an appeal for that reference from their own network

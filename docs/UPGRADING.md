@@ -33,10 +33,20 @@ nowo_ai_guard:
         cache_pool: cache.ai_guard   # e.g. framework.cache.pools.cache.ai_guard on Redis, without default_lifetime
 ```
 
-Then run one refresher (`nowo:ai-guard:catalog:sync` from one worker or a CronJob) instead of one per node, and run
-`nowo:ai-guard:rdns:verify` from that one place too (its run lock is still a file on the node). The first sync after
-the switch fetches every source (the pool starts empty); until it has run, pods serve the catalog without ranges, as
-on a fresh install. The old `ranges.json` files are no longer read and can be deleted.
+Then run one refresher instead of one per node: `nowo:ai-guard:catalog:sync` (and `nowo:ai-guard:rdns:verify` after
+it, sequentially) in one CronJob with `concurrencyPolicy: Forbid`; the reverse-DNS run lock is still a file on the
+node and does not span pods. The first sync after the switch must be a **full** sync whose feeds all succeed (the pool
+starts empty; `--source`, `catalog:import` and the reverse-DNS run refuse with `SNAPSHOT_EMPTY` until then); before it,
+pods serve the catalog without ranges, as on a fresh install. The old `ranges.json` files are no longer read and can be
+deleted.
+
+The shared value is signed with `catalog.cache_secret` (default `kernel.secret`, at least 16 bytes: set
+`cache_secret` if your `kernel.secret` is shorter). Give the pool a dedicated Redis database or ACL user with
+`maxmemory-policy noeviction` and no `default_lifetime` (see CONFIGURATION, "Ranges shared across pods").
+
+For every store, a stored ranges document is now checked like a feed: a network broader than /8 (IPv4) or /16 (IPv6)
+refuses it (the worker keeps its last good snapshot, the next sync replaces it), and sources that are no longer in the
+catalog are dropped when it is read.
 
 ## To 0.2.1
 

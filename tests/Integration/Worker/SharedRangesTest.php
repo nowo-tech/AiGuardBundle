@@ -29,7 +29,12 @@ final class SharedRangesTest extends KernelTestCase
 {
     private const GPTBOT_SOURCE = 'https://openai.com/gptbot.json';
 
-    private const SHARED = ['catalog' => ['store' => 'cache', 'cache_pool' => 'test.shared_ranges_pool']];
+    private const SHARED = ['catalog' => [
+        'file'         => __DIR__ . '/../../Fixtures/catalog-shared.json',
+        'store'        => 'cache',
+        'cache_pool'   => 'test.shared_ranges_pool',
+        'cache_secret' => 'shared-ranges-test-secret-0123456789',
+    ]];
 
     #[Test]
     public function twoPodsShareTheRangesOfOneRefresh(): void
@@ -48,10 +53,20 @@ final class SharedRangesTest extends KernelTestCase
             $clockB = self::get($podB, 'test.mock_clock', MockClock::class);
             self::assertSame([], $b->current()->sources(), 'nothing refreshed yet: the catalog without ranges');
 
-            // The refresh runs on pod A only and writes no local file.
+            // Nothing stored yet: a one-source sync refuses (it would publish part of the set), the status says why.
             [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--source' => self::GPTBOT_SOURCE]);
+            self::assertNotSame(0, $code, $out);
+            self::assertStringContainsString('SNAPSHOT_EMPTY', $out);
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:status');
+            self::assertNotSame(0, $code, $out);
+            self::assertStringContainsString('generation marker is missing', $out);
+
+            // The full refresh runs on pod A only and writes no local file.
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync');
             self::assertSame(0, $code, $out);
             self::assertFileDoesNotExist(self::kernelOf($this)->ranges());
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:status');
+            self::assertSame(0, $code, $out);
 
             self::assertSame([], $b->current()->sources(), 'pod B checks the generation at most every refresh_seconds');
             $clockB->sleep(6);
@@ -70,9 +85,14 @@ final class SharedRangesTest extends KernelTestCase
             $loggerB = self::get($podB, 'logger', RecordingLogger::class);
             self::assertNotSame([], array_values(array_filter($loggerB->lines, static fn (string $line): bool => str_contains($line, 'missing from the cache pool'))));
 
-            // A later refresh on pod A reaches pod B on its next check.
+            // After the flush pod A refuses the partial writes too (never "empty, so publish one source").
             $this->clock()->sleep(3600);
             [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--source' => self::GPTBOT_SOURCE]);
+            self::assertNotSame(0, $code, $out);
+            self::assertStringContainsString('SNAPSHOT_EMPTY', $out);
+
+            // A full refresh on pod A reaches pod B on its next check.
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync');
             self::assertSame(0, $code, $out);
             $clockB->sleep(6);
             $second = $b->current();
