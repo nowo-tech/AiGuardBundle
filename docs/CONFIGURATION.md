@@ -9,6 +9,7 @@
 - [Allowlist](#allowlist)
 - [Evidence scoring](#evidence-scoring)
 - [Catalog and ranges](#catalog-and-ranges)
+  - [Ranges shared across pods (0.3)](#ranges-shared-across-pods-03)
 - [Range formats](#range-formats)
 - [Reverse DNS](#reverse-dns)
 - [Rate-limit counters](#rate-limit-counters)
@@ -48,9 +49,12 @@ nowo_ai_guard:
     tenant_policy_provider: ~     # service id: TenantPolicyProviderInterface
     catalog:
         file: ~                   # another catalog file of the ai-crawler-catalog format
-        snapshot_path: '%kernel.project_dir%/var/ai_guard/ranges.json'
+        store: file               # 0.3: file (snapshot_path, one per node) or cache (shared by every pod, cache_pool)
+        snapshot_path: '%kernel.project_dir%/var/ai_guard/ranges.json'   # store: file
+        cache_pool: ~             # 0.3, store: cache: service id of a shared PSR-6 pool (e.g. a Redis pool)
+        cache_key: nowo_ai_guard.ranges   # 0.3, store: cache: data item; the marker is <key>.generation
         max_age_days: 14          # older ranges cannot prove a spoof
-        refresh_seconds: 5        # how often a worker checks the ranges file stamp
+        refresh_seconds: 5        # how often a worker checks the ranges stamp (file stat or shared marker)
         formats: [prefixes_json]  # 0.2.1: range formats read (prefixes_json, sail_toml, cidr_text)
         outbound:
             enabled: true         # env-only; false = air-gapped (catalog:import only)
@@ -253,6 +257,58 @@ sync or an import are written atomically to `snapshot_path`; each worker re-read
 most every `refresh_seconds`) and at least every 60 seconds whatever the stamp. Ranges older than `max_age_days` downgrade spoof detection to `declared_bot`. A feed
 is refused when it is empty, has a network broader than /8 (IPv4) or /16 (IPv6), or changes its prefix count by more
 than `max_change_ratio`.
+
+While no ranges are stored (before the first sync, a missing file), and while the stored ranges cannot be read and the
+worker has no earlier snapshot, the catalog is served **without ranges**: a claimed crawler is `declared_bot`, never
+`verified_bot` and never `spoofed_bot`. So spoof detection fails **open** (a forged user agent is not blocked as a
+spoof; rules on `declared_bot` still apply) and verification fails **closed** (a real crawler is not `verified_bot`,
+so rules that allow only verified bots do not let it through). A worker that already has a snapshot keeps it.
+
+### Ranges shared across pods (0.3)
+
+With `store: file` every node has its own `ranges.json`, so the sync must run on every node. On Kubernetes (pods
+without a shared volume, the refresh running in one worker or CronJob) set `store: cache` and point `cache_pool` at a
+cache pool every pod reaches:
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.ai_guard:
+                adapter: cache.adapter.redis
+                provider: '%env(AI_GUARD_REDIS_DSN)%'
+                # no default_lifetime: the ranges must not expire between two syncs
+
+nowo_ai_guard:
+    catalog:
+        store: cache
+        cache_pool: cache.ai_guard
+```
+
+- **Why a cache pool** (not a table): the ranges are one document read on every pod, written by one refresher. A
+  PSR-6 pool on Redis (or Memcached, or the PDO adapter on the host's database) gives an atomic single-key write and a
+  cheap single-key read, with no schema or migration and no dependency on the decision tables
+  (`decisions.store: none` keeps working). Any `Psr\Cache\CacheItemPoolInterface` service is accepted; a filesystem or
+  APCu pool is per pod and shares nothing.
+- **What is written.** The refresh (`catalog:sync`, `catalog:import`, the reverse-DNS run) writes **one** item
+  `<cache_key>` holding the generation and the whole ranges document (the JSON of `ranges.json`), then the small marker
+  `<cache_key>.generation`. The generation is `<unix microseconds, 16 digits>-<16 hex of the SHA-256 of the document>`:
+  it grows with time and names the content. No local file is written.
+- **How a pod reads.** Each worker keeps its own compiled snapshot in memory. At most every `refresh_seconds` it reads
+  the marker (one small GET); only when the marker changed (and at least every 60 seconds) it reads the data item and
+  recompiles, and only when the content changed it replaces the snapshot as a whole. Between two checks a request
+  reads nothing from the pool.
+- **Shared store unreachable.** A pod that has a snapshot keeps its last good copy and logs a warning on the
+  `ai_guard` channel with the error code (`SNAPSHOT_UNAVAILABLE`) and the exception class only, never the pool's
+  message. Symfony's adapters report a server that is down as a miss, so once a pod has read a generation a miss
+  counts as unavailable too (a flushed or evicted pool does not wipe the pods' ranges; they are replaced by the next
+  sync, and age out after `max_age_days` like any ranges). A pod that never read a generation (started while the pool
+  was empty or down) serves the catalog without ranges, as with a missing file (above). A refresh that cannot write
+  fails with `SNAPSHOT_UNWRITABLE` (exit code 1) and changes nothing; a refresh that finds the pool empty fetches
+  every source again.
+- **Two refreshers at once** each write a complete value (data, then marker); the last data write is what every pod
+  reads, never a mix. As with the file, the two runs do not merge: a `--source` sync that runs at the same time as a
+  full sync can lose the other run's update of one source until the next sync. Schedule one refresher.
 
 ## Range formats
 

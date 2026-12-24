@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [Unreleased](#unreleased)
 - [To 0.2.1](#to-021)
   - [Reverse-DNS tables](#reverse-dns-tables)
   - [Range formats](#range-formats)
@@ -19,6 +20,23 @@
   - [Tables](#tables)
   - [Configuration](#configuration)
   - [Breaking changes](#breaking-changes)
+
+## Unreleased
+
+Nothing to change: `catalog.store` defaults to `file`, which behaves as before. To share the ranges across pods
+(Kubernetes without a shared volume), define a cache pool every pod reaches and set:
+
+```yaml
+nowo_ai_guard:
+    catalog:
+        store: cache
+        cache_pool: cache.ai_guard   # e.g. framework.cache.pools.cache.ai_guard on Redis, without default_lifetime
+```
+
+Then run one refresher (`nowo:ai-guard:catalog:sync` from one worker or a CronJob) instead of one per node, and run
+`nowo:ai-guard:rdns:verify` from that one place too (its run lock is still a file on the node). The first sync after
+the switch fetches every source (the pool starts empty); until it has run, pods serve the catalog without ranges, as
+on a fresh install. The old `ranges.json` files are no longer read and can be deleted.
 
 ## To 0.2.1
 

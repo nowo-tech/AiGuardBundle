@@ -29,6 +29,7 @@ use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -85,6 +86,14 @@ final class TestKernel extends Kernel
     public static function rangesPath(string $id): string
     {
         return sys_get_temp_dir() . '/nowo-ai-guard-kernel/' . $id . '/var/ranges.json';
+    }
+
+    /**
+     * Directory of the shared ranges pool of the `shared_ranges` feature.
+     */
+    public static function sharedPoolDirectory(): string
+    {
+        return sys_get_temp_dir() . '/nowo-ai-guard-kernel/shared-pool';
     }
 
     public function registerBundles(): iterable
@@ -183,6 +192,10 @@ final class TestKernel extends Kernel
         }
         if ($this->feature('detector')) {
             $container->register(HeadlessDetector::class, HeadlessDetector::class)->setAutoconfigured(true);
+        }
+        if ($this->feature('shared_ranges')) {
+            // 0.3: the shared "Redis" of several pods: one directory, a separate adapter instance per kernel.
+            $container->register('test.shared_ranges_pool', FilesystemAdapter::class)->setArguments(['ranges', 0, self::sharedPoolDirectory()])->setPublic(true);
         }
         foreach (['fake_fetcher', 'broken_states'] as $feature) {
             if ($this->feature($feature)) {

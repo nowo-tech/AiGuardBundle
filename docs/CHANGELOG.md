@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Ranges shared across pods** (Beacon spec 298, Kubernetes; owner decision D-20261224-08): `catalog.store: cache`
+  keeps the accepted vendor ranges in a shared PSR-6 cache pool (`catalog.cache_pool`, e.g. a Redis pool;
+  `catalog.cache_key`, default `nowo_ai_guard.ranges`) instead of one `ranges.json` per node. The refresh writes one item
+  with a generation (`<unix microseconds>-<content hash>`) and the whole document, then a small generation marker; each
+  pod keeps its own compiled snapshot, reads the marker at most every `catalog.refresh_seconds` and recompiles when
+  it changed. An unreachable (or emptied) pool keeps each pod's last good copy and logs a warning with the error code
+  and exception class only; a pod that never read a generation serves the catalog without ranges, as with a missing
+  file. `catalog.store: file` (the default) is unchanged. New `Infrastructure\Catalog\CacheRangesStore`, and
+  `RangesJsonCodec` (the JSON document, now shared by both stores). New runtime requirement `psr/cache` (already
+  installed through `symfony/framework-bundle`).
+
+### Documentation
+
+- CONFIGURATION: what the catalog without ranges means (spoof detection fails open, verification fails closed), and
+  the shared ranges section.
+
 ## [0.2.1] - 2026-12-21
 
 ### Added

@@ -45,6 +45,7 @@ use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantPolicyProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\TenantResolverInterface;
 use Nowo\AiGuardBundle\Domain\Port\WriteRunnerInterface;
+use Nowo\AiGuardBundle\Infrastructure\Catalog\CacheRangesStore;
 use Nowo\AiGuardBundle\Infrastructure\Catalog\CompiledSnapshotProvider;
 use Nowo\AiGuardBundle\Infrastructure\Catalog\JsonFileRangesStore;
 use Nowo\AiGuardBundle\Infrastructure\Catalog\PackageCatalogData;
@@ -133,7 +134,7 @@ use const PHP_URL_HOST;
  * @phpstan-import-type ZoneConfig from PolicyFactory
  * @phpstan-import-type AllowlistConfig from PolicyFactory
  *
- * @phpstan-type CatalogConfig array{file: ?string, snapshot_path: string, max_age_days: int, refresh_seconds: int, formats: list<string>, outbound: array{enabled: bool, hosts: list<string>, timeout: float, max_bytes: int, max_change_ratio: float}}
+ * @phpstan-type CatalogConfig array{file: ?string, store: string, snapshot_path: string, cache_pool: ?string, cache_key: string, max_age_days: int, refresh_seconds: int, formats: list<string>, outbound: array{enabled: bool, hosts: list<string>, timeout: float, max_bytes: int, max_change_ratio: float}}
  * @phpstan-type UiConfig array{enabled: bool, path_prefix: string, layout: ?string, per_page: int, simulator: bool}
  * @phpstan-type SecurityConfig array{access_roles: list<string>, manage_roles: list<string>, access_checker: ?string, allow_unauthenticated: bool}
  * @phpstan-type Config array{enabled: bool, mode: string, exempt_paths: list<string>, zones: array<string, ZoneConfig>, allowlist: AllowlistConfig, evidence_weights: array<string, float>, config_provider: ?string, tenant_resolver: ?string, tenant_policy_provider: ?string, catalog: CatalogConfig, decisions: array{store: string, transport: string, sample_rate: float, event_sample_rate: float}, retention: array{decisions_days: int, aggregates_days: int, allow_entries_days: int, catalog_states_per_source: int, appeals_days: int}, privacy: array{ip_hash_secret: string, store_ua_excerpt: bool}, doctrine: array{entity_manager: ?string, table_prefix: string, mapping: string}, write_unit: array{max_attempts: int}, ui: UiConfig, security: SecurityConfig, audit: array{auditkit: bool, sink: ?string, log_level: string}, challenge: array{pass_ttl: int, path: string, provider: string}, appeals: array{enabled: bool, collect_contact: bool, allow_days: int}, runtime: array<string, array{source: string, key: string, on_error: string, provider?: string|null}>}
@@ -145,6 +146,9 @@ final class ServiceDefinitions
 
     /** Tag of evidence detectors. */
     public const DETECTOR_TAG = 'nowo_ai_guard.detector';
+
+    /** 0.3: the ranges store the snapshot provider reads through with `catalog.store: cache` (keeps the last good copy). */
+    public const RANGES_READER = 'nowo_ai_guard.catalog.ranges_reader';
 
     /** Console commands. */
     private const COMMANDS = [CatalogSyncCommand::class, CatalogStatusCommand::class, CatalogImportCommand::class, ClassifyCommand::class, PurgeCommand::class, BackfillReferenceCommand::class];
@@ -305,11 +309,25 @@ final class ServiceDefinitions
     {
         $container->setDefinition(PackageCatalogData::class, new Definition(PackageCatalogData::class, [$catalog['file'], array_values($catalog['formats'])]));
         $container->setAlias(CatalogDataInterface::class, PackageCatalogData::class);
-        $container->setDefinition(JsonFileRangesStore::class, new Definition(JsonFileRangesStore::class, [$catalog['snapshot_path']]));
-        $container->setAlias(RangesStoreInterface::class, JsonFileRangesStore::class);
+        $reader = new Reference(RangesStoreInterface::class);
+        if ($catalog['store'] === 'cache') {
+            // 0.3 (Beacon spec 298): one copy of the ranges shared by every pod; each keeps its own compiled snapshot.
+            // The writers (sync, import, rDNS, status) read a miss as "nothing saved"; the snapshot provider reads
+            // through its own instance that keeps the last good copy once it has seen a generation.
+            $pool = new Reference((string) $catalog['cache_pool']);
+            $container->setDefinition(CacheRangesStore::class, (new Definition(CacheRangesStore::class, [$pool, $catalog['cache_key']]))
+                ->setArgument('$logger', $logger)->addTag('monolog.logger', ['channel' => 'ai_guard']));
+            $container->setAlias(RangesStoreInterface::class, CacheRangesStore::class);
+            $container->setDefinition(self::RANGES_READER, (new Definition(CacheRangesStore::class, [$pool, $catalog['cache_key']]))
+                ->setArgument('$logger', $logger)->setArgument('$keepLastGood', true)->addTag('monolog.logger', ['channel' => 'ai_guard']));
+            $reader = new Reference(self::RANGES_READER);
+        } else {
+            $container->setDefinition(JsonFileRangesStore::class, new Definition(JsonFileRangesStore::class, [$catalog['snapshot_path']]));
+            $container->setAlias(RangesStoreInterface::class, JsonFileRangesStore::class);
+        }
         $container->setDefinition(CompiledSnapshotProvider::class, (new Definition(CompiledSnapshotProvider::class, [
             new Reference(CatalogDataInterface::class),
-            new Reference(RangesStoreInterface::class),
+            $reader,
             $clock,
             $catalog['refresh_seconds'],
         ]))->setArgument('$logger', $logger)->addTag('monolog.logger', ['channel' => 'ai_guard']));

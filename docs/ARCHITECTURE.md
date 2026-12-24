@@ -47,9 +47,10 @@ whole when the ranges file stamp changes.
 ```
 nowo:ai-guard:catalog:sync / import
    CatalogSync → RangesFetcherInterface (GuardedRangesFetcher over OutboundUrlGuard, or disabled)
-              → RangesParser → PlausibilityGate → RangesStoreInterface (JsonFileRangesStore: temp file + rename)
+              → RangesParser → PlausibilityGate → RangesStoreInterface (JsonFileRangesStore: temp file + rename;
+                                                                     0.3 CacheRangesStore: shared PSR-6 pool, data then marker)
               → CatalogStateStoreInterface (sync history) → AiCatalogUpdated / AiCatalogSyncFailed
-workers: CompiledSnapshotProvider re-checks the file stamp every refresh_seconds and recompiles on change
+workers: CompiledSnapshotProvider re-checks the stamp (file stat or generation marker) every refresh_seconds and recompiles on change
 ```
 
 ## Storage

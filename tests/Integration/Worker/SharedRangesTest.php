@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\AiGuardBundle\Tests\Integration\Worker;
+
+use Nowo\AiGuardBundle\Domain\Port\CatalogSnapshotProviderInterface;
+use Nowo\AiGuardBundle\Domain\Port\RangesStoreInterface;
+use Nowo\AiGuardBundle\Infrastructure\Catalog\CacheRangesStore;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\RecordingLogger;
+use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
+use Nowo\AiGuardBundle\Tests\Integration\Kernel\TestKernel;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\Filesystem\Filesystem;
+
+use function array_filter;
+use function array_replace_recursive;
+use function array_values;
+use function str_contains;
+
+/**
+ * 0.3 (Beacon spec 298, Kubernetes): two "pods" (two kernels, kept alive, no services resetter) share one cache pool
+ * (`catalog.store: cache`). The refresh on pod A writes the ranges once; pod B compiles its own copy after its next
+ * generation check, keeps the last good copy while the pool is gone, and picks up a later refresh.
+ */
+final class SharedRangesTest extends KernelTestCase
+{
+    private const GPTBOT_SOURCE = 'https://openai.com/gptbot.json';
+
+    private const SHARED = ['catalog' => ['store' => 'cache', 'cache_pool' => 'test.shared_ranges_pool']];
+
+    #[Test]
+    public function twoPodsShareTheRangesOfOneRefresh(): void
+    {
+        $filesystem = new Filesystem();
+        $filesystem->remove(TestKernel::sharedPoolDirectory());
+        $this->boot(self::SHARED, ['fake_fetcher' => true, 'shared_ranges' => true]);
+        self::assertInstanceOf(CacheRangesStore::class, $this->container()->get(RangesStoreInterface::class));
+        /** @var array<string, mixed> $podConfig */
+        $podConfig = array_replace_recursive(self::SHARED, ['catalog' => ['refresh_seconds' => 6]]);
+        $podB      = new TestKernel($podConfig, ['shared_ranges' => true]);
+        $podB->boot();
+
+        try {
+            $b      = self::get($podB, CatalogSnapshotProviderInterface::class, CatalogSnapshotProviderInterface::class);
+            $clockB = self::get($podB, 'test.mock_clock', MockClock::class);
+            self::assertSame([], $b->current()->sources(), 'nothing refreshed yet: the catalog without ranges');
+
+            // The refresh runs on pod A only and writes no local file.
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--source' => self::GPTBOT_SOURCE]);
+            self::assertSame(0, $code, $out);
+            self::assertFileDoesNotExist(self::kernelOf($this)->ranges());
+
+            self::assertSame([], $b->current()->sources(), 'pod B checks the generation at most every refresh_seconds');
+            $clockB->sleep(6);
+            $first = $b->current();
+            self::assertArrayHasKey(self::GPTBOT_SOURCE, $first->sources());
+            self::assertTrue($first->sources()[self::GPTBOT_SOURCE]->ranges->contains('192.0.2.10'));
+            for ($i = 0; $i < 3; ++$i) {
+                $clockB->sleep(6);
+                self::assertSame($first, $b->current(), 'same generation: the same compiled copy, request after request');
+            }
+
+            // The shared pool loses everything (flush, eviction, an outage the adapter reports as misses).
+            $filesystem->remove(TestKernel::sharedPoolDirectory());
+            $clockB->sleep(61);
+            self::assertSame($first, $b->current(), 'pool gone: pod B keeps its last good copy');
+            $loggerB = self::get($podB, 'logger', RecordingLogger::class);
+            self::assertNotSame([], array_values(array_filter($loggerB->lines, static fn (string $line): bool => str_contains($line, 'missing from the cache pool'))));
+
+            // A later refresh on pod A reaches pod B on its next check.
+            $this->clock()->sleep(3600);
+            [$code, $out] = $this->command('nowo:ai-guard:catalog:sync', ['--source' => self::GPTBOT_SOURCE]);
+            self::assertSame(0, $code, $out);
+            $clockB->sleep(6);
+            $second = $b->current();
+            self::assertNotSame($first, $second);
+            self::assertGreaterThan($first->sources()[self::GPTBOT_SOURCE]->fetchedAt, $second->sources()[self::GPTBOT_SOURCE]->fetchedAt);
+        } finally {
+            $podB->shutdown();
+            $filesystem->remove(TestKernel::sharedPoolDirectory());
+        }
+    }
+
+    /**
+     * A service of a kernel's test container.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     *
+     * @return T
+     */
+    private static function get(TestKernel $kernel, string $id, string $class): object
+    {
+        $container = $kernel->getContainer()->get('test.service_container');
+        self::assertInstanceOf(ContainerInterface::class, $container);
+        $service = $container->get($id);
+        self::assertInstanceOf($class, $service);
+
+        return $service;
+    }
+
+    private static function kernelOf(self $test): TestKernel
+    {
+        self::assertNotNull($test->kernel);
+
+        return $test->kernel;
+    }
+}
