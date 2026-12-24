@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 0.3.0](#to-030)
 - [To 0.2.1](#to-021)
   - [Reverse-DNS tables](#reverse-dns-tables)
   - [Range formats](#range-formats)
@@ -22,6 +23,14 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 0.3.0
+
+From **0.2.1**:
+
+```bash
+composer update nowo-tech/ai-guard-bundle
+```
 
 Nothing to change: `catalog.store` defaults to `file`, which behaves as before. To share the ranges across pods
 (Kubernetes without a shared volume), define a cache pool every pod reaches and set:
