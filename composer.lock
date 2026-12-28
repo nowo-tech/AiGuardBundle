@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "acadf6c6b72c48ea3b9ca3f3b21328b7",
+    "content-hash": "d5854957e13ed2702a94c74d298238f2",
     "packages": [
         {
             "name": "doctrine/collections",
@@ -2345,8 +2345,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-16T14:15:10+00:00",
-            "published-time": "2026-11-04T11:25:34+00:00"
+            "time": "2026-09-16T14:15:10+00:00"
         },
         {
             "name": "symfony/doctrine-bridge",
@@ -3473,8 +3472,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-04-10T16:19:22+00:00",
-            "published-time": "2026-04-26T14:44:50+00:00"
+            "time": "2026-04-10T16:19:22+00:00"
         },
         {
             "name": "symfony/polyfill-intl-grapheme",
@@ -3726,8 +3724,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-05T12:29:41+00:00",
-            "published-time": "2026-12-05T15:40:28+00:00"
+            "time": "2026-12-05T12:29:41+00:00"
         },
         {
             "name": "symfony/polyfill-php83",
@@ -5289,8 +5286,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-21T07:59:46+00:00",
-            "published-time": "2026-12-21T08:00:16+00:00"
+            "time": "2026-12-21T07:59:46+00:00"
         }
     ],
     "packages-dev": [
@@ -5989,16 +5985,16 @@
         },
         {
             "name": "igor-php/igor-php",
-            "version": "v0.13.0",
+            "version": "v0.14.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/igor-php/igor-php.git",
-                "reference": "b42eb5d446393a28018adc4fcbdbd0cd78853ce2"
+                "reference": "7872d856bb100918c11b0d003abab91e380a5858"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/igor-php/igor-php/zipball/b42eb5d446393a28018adc4fcbdbd0cd78853ce2",
-                "reference": "b42eb5d446393a28018adc4fcbdbd0cd78853ce2",
+                "url": "https://api.github.com/repos/igor-php/igor-php/zipball/7872d856bb100918c11b0d003abab91e380a5858",
+                "reference": "7872d856bb100918c11b0d003abab91e380a5858",
                 "shasum": ""
             },
             "require": {
@@ -6049,7 +6045,7 @@
                 "issues": "https://github.com/igor-php/igor-php/issues",
                 "source": "https://github.com/igor-php/igor-php"
             },
-            "time": "2026-12-16T22:20:06+00:00"
+            "time": "2026-12-18T18:27:00+00:00"
         },
         {
             "name": "jetbrains/phpstorm-stubs",
@@ -7327,8 +7323,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-21T22:18:31+00:00",
-            "published-time": "2026-12-21T22:18:53+00:00"
+            "time": "2026-12-21T22:18:31+00:00"
         },
         {
             "name": "phpstan/phpstan-phpunit",
@@ -10349,8 +10344,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-25T15:50:05+00:00",
-            "published-time": "2026-09-30T10:23:35+00:00"
+            "time": "2026-09-25T15:50:05+00:00"
         },
         {
             "name": "symfony/polyfill-php81",
@@ -10430,8 +10424,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-05-26T12:45:58+00:00",
-            "published-time": "2026-05-26T13:40:34+00:00"
+            "time": "2026-05-26T12:45:58+00:00"
         },
         {
             "name": "symfony/property-access",
@@ -11470,5 +11463,5 @@
     "platform-overrides": {
         "php": "8.2.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
