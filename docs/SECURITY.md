@@ -8,6 +8,7 @@
 - [Mitigations](#mitigations)
   - [Spoofing and the allowlist](#spoofing-and-the-allowlist)
   - [Client address](#client-address)
+  - [Paths and hosts](#paths-and-hosts)
   - [Outbound downloads](#outbound-downloads)
   - [Feed poisoning](#feed-poisoning)
   - [Reverse DNS](#reverse-dns)

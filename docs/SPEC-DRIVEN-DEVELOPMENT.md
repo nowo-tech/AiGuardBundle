@@ -40,18 +40,25 @@ docs in the same pull request.
 | US-05 | **As a** data protection officer, **I want** no client address stored and short retention **so that** the records are proportionate. | Prefix hash, retention, purge | [PRIVACY.md](PRIVACY.md) |
 | US-06 | **As a** multi-tenant host, **I want** each organisation to set its own AI-crawler policy within instance bounds **so that** tenants choose without weakening spoof protection. | Tenant ports and bounds | [USAGE.md](USAGE.md#tenants) |
 | US-07 | **As an** integrator, **I want** events, detectors and Messenger delivery **so that** the guard fits my audit, metrics and async setup. | Events, detectors, Messenger sink | [USAGE.md](USAGE.md#events) |
+| US-08 | **As an** admin, **I want** pages to review decisions and change the policy **so that** I act without console access. | Admin pages, access, audit | [CONFIGURATION.md](CONFIGURATION.md#admin-pages) |
+| US-09 | **As an** admin, **I want** expiring allow entries **so that** a wrongly stopped visitor gets through. | Database allow entries | [CONFIGURATION.md](CONFIGURATION.md#database-allow-entries) |
+| US-10 | **As a** site owner, **I want** a proof-of-work challenge instead of a block **so that** people can continue. | Challenge and pass | [CONFIGURATION.md](CONFIGURATION.md#challenge) |
+| US-11 | **As a** visitor, **I want** to appeal a decision **so that** a person reviews it. | Appeals, personal data | [CONFIGURATION.md](CONFIGURATION.md#appeals) |
+| US-12 | **As an** operator, **I want** reverse-DNS verification **so that** operators without range feeds can be verified. | Reverse DNS | [CONFIGURATION.md](CONFIGURATION.md#reverse-dns) |
 
 ## Bundle functional scope
 
 **Goal:** identify AI crawler traffic per zone with verifiable evidence and apply a policy (allow, log, block),
 observing first, without cost on the request path and without storing client addresses.
 
-**In scope (0.1.0):** catalog-based classification with range verification and evidence scoring, zones and rules,
-allowlist, modes and dry run, tenant bounds, 403 responses, range sync and import, decision rows and aggregates,
-retention, events, detectors, Messenger delivery, console, translations.
+**In scope (0.3.0):** catalog-based classification with range verification, opt-in reverse DNS and evidence scoring,
+zones and rules, allowlist and database allow entries, modes and dry run, tenant bounds, 403 responses, the
+proof-of-work challenge, appeals and personal data operations, range sync and import (file or shared cache store),
+decision rows and aggregates, retention, admin pages and simulator, runtime settings, audit trail, events, detectors,
+Messenger delivery, console, translations.
 
-**Explicit non-goals (0.1.0):** admin UI, challenge / throttle / flag actions, appeals, browser and signed agents,
-API / MCP, a text classifier, reverse-DNS verification, robots.txt generation, rate limiting in general.
+**Explicit non-goals (0.3.0):** `throttle` / `flag` actions, the identity stage, client-side signals, browser and signed
+agents, API / MCP, a text classifier, robots.txt generation, rate limiting in general.
 
 **Not in the Packagist API:** `tests/`, `demo/`, `specs/`, `.specify/`, `.cursor/` (excluded from the archive). The
 demo is illustrative only.

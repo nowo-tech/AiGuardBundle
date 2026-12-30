@@ -7,6 +7,7 @@
 - [Zones](#zones)
 - [Rules](#rules)
 - [Allowlist](#allowlist)
+  - [Database allow entries](#database-allow-entries)
 - [Evidence scoring](#evidence-scoring)
 - [Catalog and ranges](#catalog-and-ranges)
   - [Ranges shared across pods (0.3)](#ranges-shared-across-pods-03)
