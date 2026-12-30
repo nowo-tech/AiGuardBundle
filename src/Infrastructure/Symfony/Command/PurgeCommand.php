@@ -12,6 +12,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Throwable;
 
+use function implode;
 use function sprintf;
 
 /**
@@ -39,6 +40,11 @@ final class PurgeCommand extends Command
         $io->writeln(sprintf('Deleted %d decisions, %d aggregate rows, %d catalog states, %d allow entries, %d appeals; closed %d unanswered appeals.', $counts['decisions'], $counts['aggregates'], $counts['catalog_states'], $counts['allow_entries'], $counts['appeals'], $counts['appeals_expired']));
         if ($counts['rdns_candidates'] + $counts['rdns_negatives'] > 0) {
             $io->writeln(sprintf('Deleted %d reverse-DNS candidates and %d expired reverse-DNS negatives.', $counts['rdns_candidates'], $counts['rdns_negatives']));
+        }
+        if ($counts['skipped'] !== []) {
+            $io->error(sprintf('[RETENTION_UNUSABLE] Nothing was deleted for %s: the value is invalid or cannot be read. Fix the setting and run the purge again.', implode(', ', $counts['skipped'])));
+
+            return CommandExit::FAILURE;
         }
 
         return CommandExit::OK;

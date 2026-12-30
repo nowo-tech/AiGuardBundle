@@ -534,8 +534,10 @@ stored for a key, the configured value applies, with `db` as with `db_then_env`:
 
 A retention (`retention.*`) deletes data, so it is stricter. When its value is invalid (not a number, out of range) or
 its source cannot be read, `nowo:ai-guard:purge` deletes nothing for that key, whatever `on_error` says. It logs an error
-with the key and runs the other retentions; the pages show the configured value. A `config_provider` that returns a
-number of days out of range has the same effect.
+with the key, runs the other retentions and exits with code 1 (`RETENTION_UNUSABLE`); the pages show the configured
+value. A `config_provider` that returns a number of days out of range has the same effect. When the whole provider fails
+(it throws, or another setting with `on_error: fail_closed` cannot be read), no retention is known, so the purge deletes
+nothing by retention: the stored one may be longer than the configured one.
 
 `config_provider` still replaces all of this. Without a writer the settings and zone mode pages are read-only (Q-AG2-10)
 and say how to change the values.

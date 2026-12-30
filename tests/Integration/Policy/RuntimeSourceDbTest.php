@@ -88,7 +88,11 @@ final class RuntimeSourceDbTest extends KernelTestCase
         $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9');
         $this->store('ai_guard.retention.decisions_days', $stored);
         $this->clock()->modify('+400 days');
-        self::assertSame(0, $this->command('nowo:ai-guard:purge')[0]);
+        [$code, $display] = $this->command('nowo:ai-guard:purge');
+        self::assertSame(1, $code, $display);
+        self::assertStringContainsString('[RETENTION_UNUSABLE]', $display);
+        self::assertStringContainsString('retention.decisions_days', $display);
+        self::assertStringNotContainsString('retention.aggregates_days', $display);
         self::assertSame(1, $this->rows('ai_guard_decision'), 'not even with the configured retention');
         self::assertSame(0, $this->rows('ai_guard_daily_stat'), 'the other retentions still run');
         $settings = $this->service(AiGuardConfigProviderInterface::class, AiGuardConfigProviderInterface::class)->settings();
@@ -99,6 +103,20 @@ final class RuntimeSourceDbTest extends KernelTestCase
         $this->request('/health');
         self::assertSame(0, $this->command('nowo:ai-guard:purge')[0]);
         self::assertSame(0, $this->rows('ai_guard_decision'), 'a valid value purges again');
+    }
+
+    #[Test]
+    public function aFailingSettingsProviderDeletesNothingAndFailsTheCommand(): void
+    {
+        $this->boot(['config_provider' => 'test.throwing_config', 'retention' => ['decisions_days' => 10, 'aggregates_days' => 10]], ['runtime' => true]);
+        $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9');
+        self::assertSame(1, $this->rows('ai_guard_decision'));
+        $this->clock()->modify('+400 days');
+        [$code, $display] = $this->command('nowo:ai-guard:purge');
+        self::assertSame(1, $code, $display);
+        self::assertStringContainsString('[RETENTION_UNUSABLE]', $display);
+        self::assertSame(1, $this->rows('ai_guard_decision'));
+        self::assertSame(1, $this->rows('ai_guard_daily_stat'));
     }
 
     /**

@@ -117,10 +117,10 @@ Redis database or ACL user without eviction (see [CONFIGURATION.md](CONFIGURATIO
 47 3 * * *  php bin/console nowo:ai-guard:purge
 ```
 
-Exit codes: `0` ok, `1` failure (a source failed, a store is unreadable), `2` invalid input, `75` CONFLICT_001 (a
-write unit gave up after its replays; run again later). `catalog:status` exits `1` when a source is degraded or stale:
-treat it as a warning for monitoring, not as a liveness or readiness probe (the guard keeps working on the previous
-ranges).
+Exit codes: `0` ok, `1` failure (a source failed, a store is unreadable, the purge skipped a retention it could not
+use), `2` invalid input, `75` CONFLICT_001 (a write unit gave up after its replays; run again later). `catalog:status`
+exits `1` when a source is degraded or stale: treat it as a warning for monitoring, not as a liveness or readiness probe
+(the guard keeps working on the previous ranges).
 
 ## Start in observe mode
 

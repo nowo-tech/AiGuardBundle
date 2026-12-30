@@ -31,7 +31,10 @@ runtime:
   Check before you deploy that `mode`, `retention.*`, `challenge.pass_ttl`, `decisions.*` and `appeals.*` hold the values
   you want. A stored value still wins.
 - **A retention out of its range** (stored, or from your `config_provider`) used to be replaced or clamped; now the purge
-  deletes nothing for that key and logs an error. Fix the value to purge again.
+  deletes nothing for that key, logs an error and exits with code 1. Fix the value to purge again.
+- **A settings provider that fails** during `nowo:ai-guard:purge`: the purge used the configured retention; now it deletes
+  nothing by retention, logs an error and exits with code 1. Run it again when the provider answers.
+- `Purger::purge()` also returns `skipped`, the list of retention settings it could not use (empty: all were used).
 - **Your own `appeal.html.twig` or `challenge.html.twig`** in `templates/bundles/NowoAiGuardBundle/` keeps the old field by
   field form. It still works. To show the fields your form type extensions add, copy the loop over the children of the
   form from the bundle's file, and end the form with `{{ form_end(form) }}`

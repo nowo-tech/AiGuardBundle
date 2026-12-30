@@ -27,13 +27,16 @@ use function sprintf;
  * `retention.appeals_days` (default 90, 0.2 S4: open ones are closed as expired with their message and contact
  * cleared, resolved ones are deleted), reverse-DNS candidates older than `rdns.candidate_ttl` and expired negative
  * hashes (0.2.1; every row of both while `rdns.enabled` is off). Chunked deletes. When
- * the settings provider fails, the configured values apply. A retention whose value is invalid or unknown deletes nothing
- * ({@see AiGuardSettings::$refusedRetention}); the others still run.
+ * a retention is invalid or unknown ({@see AiGuardSettings::$refusedRetention}) nothing is deleted for it and the others
+ * still run; when the settings provider fails, every retention is unknown (REQ-RUNTIME-004 rule 9).
  */
 final readonly class Purger
 {
     /** Seconds past the longest negative TTL (one day): a cut-off that deletes every row. */
     private const PAST_EVERY_ROW = 2 * 86_400;
+
+    /** Every retention setting: all unknown when the settings provider fails. */
+    private const RETENTIONS = ['retention.decisions_days', 'retention.aggregates_days', 'retention.allow_entries_days', 'retention.appeals_days'];
 
     /**
      * Creates the purger.
@@ -57,19 +60,20 @@ final readonly class Purger
     }
 
     /**
-     * Deletes what is past retention; returns the counts by kind.
+     * Deletes what is past retention; returns the counts by kind and the retention settings it skipped.
      *
-     * @return array{decisions: int, aggregates: int, catalog_states: int, allow_entries: int, appeals_expired: int, appeals: int, rdns_candidates: int, rdns_negatives: int}
+     * @return array{decisions: int, aggregates: int, catalog_states: int, allow_entries: int, appeals_expired: int, appeals: int, rdns_candidates: int, rdns_negatives: int, skipped: list<string>}
      */
     public function purge(): array
     {
         try {
             $settings = $this->config->settings();
+            $kept     = $settings->refusedRetention;
         } catch (Throwable $exception) {
-            $this->logger->error('AI guard settings unavailable; purging with the configured retention.', ['exception' => $exception::class]);
+            $this->logger->error('AI guard settings unavailable; the retention is unknown.', ['exception' => $exception::class]);
             $settings = $this->fallback;
+            $kept     = self::RETENTIONS;
         }
-        $kept = $settings->refusedRetention;
         if ($kept !== []) {
             $this->logger->error('AI guard retention not usable; nothing is deleted for these settings until they are fixed.', ['settings' => $kept]);
         }
@@ -94,6 +98,7 @@ final readonly class Purger
             'appeals'         => $appeals['deleted'],
             'rdns_candidates' => $rdns['candidates'],
             'rdns_negatives'  => $rdns['negatives'],
+            'skipped'         => $kept,
         ];
     }
 }
