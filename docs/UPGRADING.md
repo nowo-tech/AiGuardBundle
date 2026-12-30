@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 0.3.1](#to-031)
 - [To 0.3.0](#to-030)
 - [To 0.2.1](#to-021)
   - [Reverse-DNS tables](#reverse-dns-tables)
@@ -23,6 +24,14 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 0.3.1
+
+From **0.3.0**:
+
+```bash
+composer update nowo-tech/ai-guard-bundle
+```
 
 Nothing to change, unless you override a template, register the message handler yourself, read settings at runtime
 or set a retention from an environment variable:
