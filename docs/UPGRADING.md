@@ -24,6 +24,15 @@
 
 ## Unreleased
 
+Nothing to change, unless you override a template or register the message handler yourself:
+
+- **Your own `appeal.html.twig` or `challenge.html.twig`** in `templates/bundles/NowoAiGuardBundle/` keeps the old field by
+  field form. It still works. To show the fields your form type extensions add, copy the loop over the children of the
+  form from the bundle's file, and end the form with `{{ form_end(form) }}`
+  ([TEMPLATES.md](TEMPLATES.md#overrides)).
+- **A `messenger.message_handler` tag for `RecordAiGuardDecisionHandler`** in your services: remove it. The attribute of
+  the class registers the handler, and `php bin/console debug:messenger` must list it once.
+
 ## To 0.3.0
 
 From **0.2.1**:

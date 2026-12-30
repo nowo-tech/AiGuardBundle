@@ -6,9 +6,11 @@ Package: `nowo-tech/ai-guard-bundle` (`symfony-bundle`)
 | --- | --- | --- |
 | PSR-1 / PER Coding Style (PSR-12 successor) | **Adopted** | PHP-CS-Fixer (`@PER-CS` + `@PER-CS:risky`, `@Symfony`), `make cs-check` in CI |
 | PSR-4 Autoloading | **Adopted** | `Nowo\AiGuardBundle\` maps to `src/`, `Nowo\AiGuardBundle\Tests\` to `tests/` |
-| PSR-3 Logger | **Adopted** | Channel `ai_guard`; static messages with structured context (provider, scope, counts, hashes, run id); never a value, natural key or path; default audit sink |
-| PSR-14 Event dispatcher | **Adopted** | Domain events are plain classes dispatched after the commit (value objects and ids only); the access check is a named Symfony event |
-| PSR-20 Clock | **Adopted** | Run timestamps, lease expiry and export dates read an injected clock (`MockClock` in tests) |
-| PSR-11 Container | **Adopted** | The provider registry receives a service locator (`Psr\Container\ContainerInterface`); no service pulls the container |
-| PSR-6 / PSR-16 Cache | **N/A** | No cache; the only memo (compiled schemas) is an in-process bounded map ([FRANKENPHP-WORKER-AUDIT.md](FRANKENPHP-WORKER-AUDIT.md)) |
-| PSR-7 / PSR-15 / PSR-17 / PSR-18 | **N/A** | No HTTP in 0.1: no controller, no outbound call |
+| PSR-3 Logger | **Adopted** | Channel `ai_guard`; static messages with structured context (codes, ids, exception classes); never an address, a User-Agent or a secret. Default sink of the audit trail |
+| PSR-6 Cache | **Adopted** | `psr/cache` is a requirement. `catalog.store: cache` keeps the accepted ranges in the pool `catalog.cache_pool` (`CacheRangesStore`); the rate-limit counters use the pools `challenge.rate_limit.cache_pool` and `appeals.rate_limit.cache_pool` |
+| PSR-16 Simple cache | **N/A** | PSR-6 pools only |
+| PSR-14 Event dispatcher | **Adopted** | The domain events are plain classes sent through `Psr\EventDispatcher\EventDispatcherInterface`; the access check is a named event, so that one uses Symfony's dispatcher |
+| PSR-20 Clock | **Adopted** | Retention, challenge passes, appeals, allow entries, the age of the ranges and the reverse-DNS checks read an injected clock (`MockClock` in tests) |
+| PSR-11 Container | **N/A** | No service receives a container or a service locator |
+| PSR-18 HTTP client / PSR-17 HTTP factories | **N/A** | The only outbound calls are the range downloads. They need the pinned addresses (`resolve`) of the outbound URL guard, which PSR-18 cannot express, so `GuardedRangesFetcher` uses Symfony HttpClient behind the port `RangesFetcherInterface`: replace that service to use another client |
+| PSR-7 HTTP messages / PSR-15 Middleware | **N/A** | A Symfony kernel listener and Symfony controllers: HttpFoundation requests and responses |

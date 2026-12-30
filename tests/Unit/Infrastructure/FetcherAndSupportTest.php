@@ -10,8 +10,10 @@ use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision;
 use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecisionHandler;
 use Nowo\AiGuardBundle\Domain\Decision\DecisionRecord;
 use Nowo\AiGuardBundle\Domain\Exception\CatalogException;
+use Nowo\AiGuardBundle\Domain\Exception\InvalidValueException;
 use Nowo\AiGuardBundle\Domain\Model\TenantRef;
 use Nowo\AiGuardBundle\Domain\Model\ZoneId;
+use Nowo\AiGuardBundle\Domain\Port\DecisionStoreInterface;
 use Nowo\AiGuardBundle\Infrastructure\Http\GuardedRangesFetcher;
 use Nowo\AiGuardBundle\Infrastructure\Support\DisabledRangesFetcher;
 use Nowo\AiGuardBundle\Infrastructure\Support\InstanceTenantPolicy;
@@ -27,6 +29,7 @@ use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlDecision;
 use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuardInterface;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Messenger\Envelope;
@@ -145,6 +148,40 @@ final class FetcherAndSupportTest extends TestCase
         (new RecordAiGuardDecisionHandler($store))($bus->sent[0]);
         self::assertEquals($this->record(), $store->records[0]);
         self::assertSame(serialize($bus->sent[0]), serialize(unserialize(serialize($bus->sent[0]))));
+    }
+
+    #[Test]
+    public function aFailedWriteOrAMalformedMessageReachesTheTransport(): void
+    {
+        $failing = new class implements DecisionStoreInterface {
+            public function record(DecisionRecord $record): void
+            {
+                throw new RuntimeException('database down');
+            }
+
+            public function purgeDecisions(DateTimeImmutable $before, int $chunk = 1000): int
+            {
+                return 0;
+            }
+
+            public function purgeAggregates(DateTimeImmutable $before): int
+            {
+                return 0;
+            }
+        };
+        try {
+            (new RecordAiGuardDecisionHandler($failing))(new RecordAiGuardDecision($this->record()->toArray()));
+            self::fail('the failure was swallowed: the transport would never retry');
+        } catch (RuntimeException $exception) {
+            self::assertSame('database down', $exception->getMessage());
+        }
+        $store = new RecordingDecisionStore();
+        try {
+            (new RecordAiGuardDecisionHandler($store))(new RecordAiGuardDecision(['id' => 'x']));
+            self::fail('a malformed message was accepted');
+        } catch (InvalidValueException) {
+            self::assertSame([], $store->records);
+        }
     }
 
     /**

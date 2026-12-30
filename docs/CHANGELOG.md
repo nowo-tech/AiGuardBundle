@@ -15,6 +15,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **The appeal and the challenge form render every field** (REQ-TWIG-003): `appeal.html.twig` and `challenge.html.twig`
+  loop over the children of the form instead of naming each one, so a field added by a form type extension of the
+  host application appears. The widget of the challenge provider stays after the fields and before the button.
+- The code sample of the read-only notice carries the attributes of its UiKit theme slot (`code`), as every other slot.
+- Documentation: [CONFIGURATION.md](CONFIGURATION.md#runtime-settings-req-runtime-004) said that a request is allowed when
+  the settings provider throws. The code applies the configured values, modes included, and always did.
+
+### Changed
+
+- `RecordAiGuardDecisionHandler` is registered by its `#[AsMessageHandler]` attribute instead of a tag in the
+  bundle's definitions. It exists only with `decisions.transport: messenger`, as before.
+
+### Documentation
+
+- New [TEMPLATES.md](TEMPLATES.md): every template with its scaffold, variables and blocks, how to override one, and the
+  contract test of the admin pages.
+- [USAGE.md](USAGE.md#decisions-through-messenger): retry strategy and failure transport of the decision messages.
+- [CONFIGURATION.md](CONFIGURATION.md): secret and env-only columns of the settings table, with the env-only keys; `mode` and
+  `zone_modes` as a named exception; how to change the translations.
+- [DEMO-FRANKENPHP.md](DEMO-FRANKENPHP.md): PHP version of the demos and the `FRANKENPHP_MODE` switch.
+- [PSR.md](PSR.md) describes the code of this version.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

@@ -11,6 +11,8 @@ use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
+use function substr_count;
+
 /**
  * Beacon QB-AG (a): with the host's asynchronous transport, every request dispatches its own decision on
  * `kernel.terminate`; nothing stays buffered between requests of one kernel; a redelivered message does not duplicate
@@ -42,5 +44,21 @@ final class MessengerTest extends KernelTestCase
         $handler($sent[0]);
         self::assertSame(1, $this->rows('ai_guard_decision'), 'redelivery does not duplicate the row');
         self::assertSame(2, TestDatabase::number($this->connection()->fetchOne('SELECT SUM(hits) FROM nowo_ai_guard_daily_stat')), 'nor count it twice');
+    }
+
+    #[Test]
+    public function theAttributeRegistersTheHandlerExactlyOnce(): void
+    {
+        $this->boot([], ['messenger' => true], schema: false);
+        [$code, $display] = $this->command('debug:messenger');
+        self::assertSame(0, $code);
+        self::assertSame(1, substr_count($display, RecordAiGuardDecisionHandler::class), $display);
+    }
+
+    #[Test]
+    public function withoutTheMessengerTransportThereIsNoHandler(): void
+    {
+        $this->boot([], [], schema: false);
+        self::assertFalse($this->container()->has(RecordAiGuardDecisionHandler::class));
     }
 }

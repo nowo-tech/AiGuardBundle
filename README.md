@@ -153,6 +153,7 @@ at start, and a `/decisions` page with the stored rows and daily totals. `make -
 ### Additional documentation
 
 - [Detection and the catalog](docs/DETECTION.md)
+- [Templates and overrides](docs/TEMPLATES.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Concurrency](docs/CONCURRENCY.md)
 - [FrankenPHP worker audit](docs/FRANKENPHP-WORKER-AUDIT.md)

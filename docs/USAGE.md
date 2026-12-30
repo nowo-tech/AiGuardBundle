@@ -195,14 +195,45 @@ framework:
 ```
 
 The message is dispatched on `kernel.terminate` of its own request, and handled by
-`RecordAiGuardDecisionHandler`. A redelivery never duplicates a stored row (idempotent insert by id); see
-[CONCURRENCY.md](CONCURRENCY.md) for the aggregate.
+`RecordAiGuardDecisionHandler`, which its `#[AsMessageHandler]` attribute registers: you declare nothing. Without this
+option (`transport: terminate`, the default) no message exists and the decision is written after the response.
+
+Give the transport a retry strategy and a failure transport, so a database outage loses nothing:
+
+```yaml
+framework:
+    messenger:
+        failure_transport: failed
+        transports:
+            async:
+                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2 }
+            failed: 'doctrine://default?queue_name=failed'
+        routing:
+            Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision: async
+```
+
+```bash
+php bin/console messenger:consume async
+php bin/console messenger:failed:show
+php bin/console messenger:failed:retry
+```
+
+- **A failed write** is thrown again by the handler. The transport retries the message, and after `max_retries` moves it
+  to the failure transport. Without a failure transport, Messenger drops it: the decision is missing from the pages,
+  and the visitor's request is not affected.
+- **A malformed message** (edited, or from an incompatible version) fails at every retry and ends in the failure
+  transport too. Remove it with `messenger:failed:remove`.
+- **A redelivery** never duplicates a stored row (idempotent insert by id); see
+  [CONCURRENCY.md](CONCURRENCY.md#messenger-redelivery) for the aggregate.
+- The message holds scalars only: the keyed hash of the network, never the address.
 
 ## Blocked page
 
 403, `Cache-Control: no-store, private`. HTML from `@NowoAiGuardBundle/blocked.html.twig` (override it in
-`templates/bundles/NowoAiGuardBundle/blocked.html.twig`; variables `code` and `reference`), translated in 10
-locales (domain `NowoAiGuardBundle`). Without Twig a minimal page is served. JSON zones (or clients preferring JSON
+`templates/bundles/NowoAiGuardBundle/blocked.html.twig`; variables `code` and `reference`; every template and the rules:
+[TEMPLATES.md](TEMPLATES.md#overrides)), translated in 10
+locales (domain `NowoAiGuardBundle`; [your own texts](CONFIGURATION.md#translations)). Without Twig a minimal page is served. JSON zones (or clients preferring JSON
 with `response: auto`) get `application/problem+json` with `code` `AIG_001` (policy) or `AIG_002` (fail-closed) and
 the `reference` of the decision, which support staff can find in `nowo_ai_guard_decision`.
 
@@ -275,7 +306,7 @@ With `ui.enabled: true` (see [CONFIGURATION.md](CONFIGURATION.md#admin-pages)):
 
 A visitor quotes the 10-character reference of the 403 page; type it in the search box in any case (`I` and `L` are
 read as `1`, `O` as `0`). The pages render the UiKit scaffolds (themed once for every house bundle), answer
-`Cache-Control: no-store` and `X-Robots-Tag: noindex`.
+`Cache-Control: no-store` and `X-Robots-Tag: noindex`. Templates, blocks and overrides: [TEMPLATES.md](TEMPLATES.md).
 
 | Page | Path | Shows / changes |
 | --- | --- | --- |

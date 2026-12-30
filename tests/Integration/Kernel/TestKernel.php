@@ -8,6 +8,7 @@ use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Routing\AiGuardRouteLoader;
 use Nowo\AiGuardBundle\NowoAiGuardBundle;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ExtraFieldExtension;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\FixedChallengeProvider;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\HeadlessDetector;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\HostTenants;
@@ -54,7 +55,8 @@ use function sys_get_temp_dir;
  * settings over an in-memory store (`runtime`), an action log recorder (`auditkit`), challenges (`challenge`: the
  * proof-of-work form bundle with a cheap `ai_guard` profile, zone `kb` and zone `other` opted in), appeals (`appeals`:
  * the proof-of-work form bundle and database allow entries), the admin pages (`ui`: Twig, UiKit, FormKit,
- * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`).
+ * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`), a
+ * host field in the public forms (`extra_form_field`).
  * Clock: MockClock at 2026-12-17 10:00 UTC.
  *
  * Host kinds (REQ-ARCH-001): `standard` = attribute mapping on the default entity manager; `ddd` = XML mapping on a
@@ -192,6 +194,9 @@ final class TestKernel extends Kernel
         }
         if ($this->feature('detector')) {
             $container->register(HeadlessDetector::class, HeadlessDetector::class)->setAutoconfigured(true);
+        }
+        if ($this->feature('extra_form_field')) {
+            $container->register(ExtraFieldExtension::class, ExtraFieldExtension::class)->setAutoconfigured(true);
         }
         if ($this->feature('shared_ranges')) {
             // 0.3: the shared "Redis" of several pods: one directory, a separate adapter instance per kernel.

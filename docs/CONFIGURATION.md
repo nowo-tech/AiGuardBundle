@@ -16,6 +16,7 @@
 - [Rate-limit counters](#rate-limit-counters)
 - [Decisions and retention](#decisions-and-retention)
 - [Privacy](#privacy)
+- [Translations](#translations)
 - [Doctrine](#doctrine)
 - [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
 - [Host ports](#host-ports)
@@ -443,6 +444,25 @@ work. The proof-of-work bundle's challenge endpoint (`/_nowo/altcha/challenge`) 
 See [PRIVACY.md](PRIVACY.md). `ip_hash_secret` must be a secret from the environment; rotating it starts new hash
 series.
 
+## Translations
+
+Every text is in the domain `NowoAiGuardBundle`, in 10 locales: `ca`, `de`, `en`, `es`, `eu`, `fr`, `gl`, `it`, `nl` and
+`pt`. The page uses the locale of the request; a text missing in it comes from the `fallbacks` of your translator.
+
+To change a text, write only the keys you change in `translations/NowoAiGuardBundle.<locale>.yaml` of the host application.
+Your value wins; every other key keeps the text of the bundle:
+
+```yaml
+# translations/NowoAiGuardBundle.en.yaml
+ai_guard:
+    blocked:
+        title: 'Automated access is not allowed'
+```
+
+Keep the placeholders (`%max%`, `%date%`, …) of the text you replace. A locale the bundle does not ship works the same
+way: add the file with every key. Then run `php bin/console cache:clear`, and
+`php bin/console debug:translation <locale> --domain=NowoAiGuardBundle` lists the texts in use.
+
 ## Doctrine
 
 `entity_manager` selects the manager (and its connection) for the tables; `table_prefix` applies to tables and
@@ -453,22 +473,55 @@ indexes; `mapping` picks XML (default; no attribute scanning of the bundle) or a
 `AiGuardSettings::DECLARED` lists the settings a host may manage at runtime (for example from a database settings
 screen) through `config_provider`; everything else is configuration only (env-only keys are marked above).
 
-| Key | Type | Default |
-| --- | --- | --- |
-| `mode` | `off` / `observe` / `enforce` | `observe` |
-| `zone_modes` | map zone id → mode | `{}` (configured modes) |
-| `decisions.sample_rate` | float 0..1 | `0.0` |
-| `decisions.event_sample_rate` | float 0..1 | `0.01` |
-| `retention.decisions_days` | int 1..365 | `30` |
-| `retention.aggregates_days` | int 1..3650 | `400` |
-| `retention.allow_entries_days` | int 1..365 | `90` |
-| `challenge.pass_ttl` | int 60..86400 | `1800` |
-| `appeals.collect_contact` | bool | `false` |
-| `appeals.allow_days` | int 1..365 | `30` |
-| `retention.appeals_days` | int 1..365 | `90` |
+| Key | Type | Default | Secret | Env-only |
+| --- | --- | --- | --- | --- |
+| `mode` | `off` / `observe` / `enforce` | `observe` | no | no (exception, see below) |
+| `zone_modes` | map zone id → mode | `{}` (configured modes) | no | no (exception, see below) |
+| `decisions.sample_rate` | float 0..1 | `0.0` | no | no |
+| `decisions.event_sample_rate` | float 0..1 | `0.01` | no | no |
+| `retention.decisions_days` | int 1..365 | `30` | no | no |
+| `retention.aggregates_days` | int 1..3650 | `400` | no | no |
+| `retention.allow_entries_days` | int 1..365 | `90` | no | no |
+| `challenge.pass_ttl` | int 60..86400 | `1800` | no | no |
+| `appeals.collect_contact` | bool | `false` | no | no |
+| `appeals.allow_days` | int 1..365 | `30` | no | no |
+| `retention.appeals_days` | int 1..365 | `90` | no | no |
+| `allowlist.prefix_key_secret` | string, 32 bytes or more | `kernel.secret` | yes | yes |
+| `catalog.cache_secret` | string, 16 bytes or more | `kernel.secret` | yes | yes |
+| `catalog.cache_previous_secrets` | list of strings | `[]` | yes | yes |
+| `privacy.ip_hash_secret` | string | `kernel.secret` | yes | yes |
+| `challenge.secret` | string, 32 bytes or more | none | yes | yes |
+| `challenge.previous` | map key id → string | `{}` | yes | yes |
+| `catalog.outbound.enabled` | bool | `true` | no | yes |
+| `catalog.outbound.hosts` | list of hosts | hosts of the sources | no | yes |
+| `catalog.outbound.timeout`, `.max_bytes`, `.max_change_ratio` | numbers | `10`, `1048576`, `0.5` | no | yes |
+| `catalog.cache_max_bytes` | int | `2097152` | no | yes |
+| `zones.<id>.fail_closed` | bool | `false` | no | yes |
+| `challenge.rate_limit.*`, `appeals.rate_limit.*` | numbers, pool id | see [Full reference](#full-reference) | no | yes |
+| `allowlist.max_days` | int 1..365 | `90` | no | yes |
+| `rdns.nameservers` | list of addresses | `[]` | no | yes |
+| `security.*` | roles, service id, bool | see [Full reference](#full-reference) | no | yes |
+| every other key | | | no | yes |
+
+An env-only key is read when the container is built (or its `%env()%` value when the process starts). No provider and no
+page changes it, and no secret is ever a runtime setting.
+
+**`mode` and `zone_modes` are a named exception.** They decide whether the guard blocks, so they are security controls,
+which normally are env-only. The owner of the bundle decided on 2026-12-30 that they stay switchable at runtime: turning
+a zone to `observe` during an incident must not need a deploy. The limits of the exception:
+
+- the default `source` is `env`: nobody changes them at runtime until you set another source or a `config_provider`;
+- a change from the pages needs `security.manage_roles`, is refused when the value changed since the form was shown, and is written
+  to the [audit trail](USAGE.md#audit-trail);
+- `mode` is a ceiling: a zone never gets a stricter mode than the global one;
+- a stored value that is not a known mode or zone is refused, and a source that fails never turns the guard off: the
+  **configured** modes apply.
+
+To close the exception, keep `runtime.mode.source` and `runtime.zone_modes.source` at `env` (the default).
 
 Values are clamped. The provider is called on every classified request: it must answer from memory (cache what it
-reads; no query on the hot path). If it throws, the request is allowed and the error logged.
+reads; no query on the hot path). If it throws, the configured values apply to the request (modes included) and the
+error is logged.
 
 Since 0.2 the bundle can read and write them through `nowo-tech/runtime-setting-contract` itself: set
 `runtime.<setting>.source` to `db` or `db_then_env` (default `env`: the configured value only) and register the

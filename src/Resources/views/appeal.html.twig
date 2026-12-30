@@ -27,14 +27,14 @@
         <p>{{ 'ai_guard.appeal.intro'|trans({}, 'NowoAiGuardBundle') }}</p>
         {% if error %}<p role="alert" data-testid="ai-guard-appeal-error" data-error="{{ error }}">{{ ('ai_guard.appeal.error.' ~ error)|trans({'%max%': message_max}, 'NowoAiGuardBundle') }}</p>{% endif %}
         {{ form_start(form) }}
-            {{ form_row(form.message) }}
-            {% if form.contact is defined %}{{ form_row(form.contact) }}{% endif %}
-            {{ form_widget(form.t) }}
-            {{ form_widget(form.token) }}
+            {# Every field of the form, also those a host's form type extension adds: never name a field here. #}
+            {% for child in form %}
+                {% if not child.rendered %}{{ form_row(child) }}{% endif %}
+            {% endfor %}
             {{ widget|raw }}
             <noscript><p>{{ 'ai_guard.challenge.noscript'|trans({}, 'NowoAiGuardBundle') }}</p></noscript>
             <button type="submit" data-testid="ai-guard-appeal-submit">{{ 'ai_guard.appeal.submit'|trans({}, 'NowoAiGuardBundle') }}</button>
-        {{ form_end(form, {render_rest: false}) }}
+        {{ form_end(form) }}
         <p><small>{{ 'ai_guard.appeal.privacy'|trans({}, 'NowoAiGuardBundle') }}</small></p>
     {% elseif state == 'thanks' %}
         <p role="status" data-testid="ai-guard-appeal-thanks">{{ 'ai_guard.appeal.thanks'|trans({}, 'NowoAiGuardBundle') }}</p>

@@ -47,6 +47,8 @@ use function sprintf;
 use function str_contains;
 use function str_repeat;
 use function str_replace;
+use function strpos;
+use function substr_count;
 
 /**
  * Appeals through a real kernel (0.2 S4): the link of the 403 and challenge pages, the public form (signed link within
@@ -430,6 +432,22 @@ final class AppealFlowTest extends KernelTestCase
         self::assertSame(403, $page->getStatusCode());
 
         return $page;
+    }
+
+    #[Test]
+    public function aFieldTheHostAddsIsInTheFormAndEveryFieldAppearsOnce(): void
+    {
+        $this->start(['appeals' => ['collect_contact' => true]], ['appeals' => true, 'extra_form_field' => true]);
+        [, $link] = self::link((string) $this->blocked()->getContent());
+        $html     = (string) $this->send('GET', $link)->getContent();
+        $widget   = strpos($html, '<altcha-widget');
+        self::assertIsInt($widget);
+        foreach (['message', 'contact', 't', 'token', 'host_note'] as $field) {
+            $name = 'name="ai_guard_appeal[' . $field . ']"';
+            self::assertSame(1, substr_count($html, $name), $field);
+            self::assertLessThan($widget, strpos($html, $name), $field . ' comes before the widget');
+        }
+        self::assertLessThan(strpos($html, 'data-testid="ai-guard-appeal-submit"'), $widget, 'the widget comes before the button');
     }
 
     #[Test]

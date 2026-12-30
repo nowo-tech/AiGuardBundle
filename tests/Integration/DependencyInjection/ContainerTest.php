@@ -34,6 +34,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 use Throwable;
+use Twig\Environment;
 
 /**
  * The composition root: adapters by configuration, required packages, the `#[AiGuardZone]` pass, standard and DDD
@@ -163,6 +164,9 @@ final class ContainerTest extends KernelTestCase
     {
         $this->boot([], ['twig' => true, 'override_template' => true]);
         self::assertStringStartsWith('<p>Host page ', (string) $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9')->getContent());
+        // docs/TEMPLATES.md: the name an override extends, never the host's own file
+        $loader = $this->service('twig', Environment::class)->getLoader();
+        self::assertStringEndsWith('/src/Resources/views/blocked.html.twig', $loader->getSourceContext('@!NowoAiGuard/blocked.html.twig')->getPath());
     }
 
     #[Test]

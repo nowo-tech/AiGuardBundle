@@ -34,6 +34,8 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Throwable;
 
 use function str_repeat;
+use function strpos;
+use function substr_count;
 
 /**
  * The challenge action through a real kernel with the proof-of-work form bundle (0.2 S3): interstitial, verify
@@ -47,6 +49,20 @@ final class ChallengeFlowTest extends KernelTestCase
     private const GPTBOT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.3; +https://openai.com/gptbot';
 
     private const IP = '198.51.100.20';
+
+    #[Test]
+    public function aFieldTheHostAddsIsInTheFormAndEveryFieldAppearsOnce(): void
+    {
+        $this->boot([], ['challenge' => true, 'extra_form_field' => true]);
+        $html   = (string) $this->send('GET', '/kb/intro')->getContent();
+        $widget = strpos($html, '<altcha-widget');
+        self::assertIsInt($widget);
+        foreach (['zone', 'return', 'host_note'] as $field) {
+            self::assertSame(1, substr_count($html, 'name="' . $field . '"'), $field);
+            self::assertLessThan($widget, strpos($html, 'name="' . $field . '"'), $field . ' comes before the widget');
+        }
+        self::assertLessThan(strpos($html, '<button type="submit"'), $widget, 'the widget comes before the button');
+    }
 
     #[Test]
     public function aBrowserSolvesTheChallengeAndPassesWithItsCookie(): void
