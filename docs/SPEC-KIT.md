@@ -206,7 +206,7 @@ find src -type f | wc -l
 
 The **Total production sources** row in `code-inventory.md` must match this count.
 
-In **AiGuardBundle**, the baseline inventory covers **155/155** files under `src/` (143 PHP classes, interfaces and enums, the two Doctrine XML mappings and ten translation catalogues) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
+In **AiGuardBundle**, the baseline inventory covers **293/293** files under `src/` (256 PHP files, seven Doctrine XML mappings, 20 Twig templates and ten translation catalogues) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
 
 ---
 

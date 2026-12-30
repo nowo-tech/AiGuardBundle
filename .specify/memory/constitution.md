@@ -3,7 +3,7 @@
 ## Core Principles
 
 ### I. Documented integrator contract
-Product behaviour lives in the accepted design contract (v0.1, owner answers Q-AG-1 … 17 and Beacon answers QB-AG of
+Product behaviour lives in the accepted design contract (v0.1, owner answers Q-AG-1 … 17 and the host application answers QB-AG of
 2026-12-17), `specs/001-baseline/spec.md`, `docs/SPEC-DRIVEN-DEVELOPMENT.md` and the integrator docs (`USAGE.md`,
 `CONFIGURATION.md`, `DETECTION.md`, `PRIVACY.md`). The code is the reference for 0.1.0; demos are illustrative unless
 promoted in the spec.
