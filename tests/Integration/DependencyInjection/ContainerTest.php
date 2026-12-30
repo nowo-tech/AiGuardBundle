@@ -9,6 +9,7 @@ use Nowo\AiGuardBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\AiGuardBundle\Bridge\Messenger\MessengerDecisionSink;
 use Nowo\AiGuardBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
 use Nowo\AiGuardBundle\Bridge\RuntimeSetting\RuntimeSettingSettingsWriter;
+use Nowo\AiGuardBundle\Domain\Model\ActorRef;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardAuditSinkInterface;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardSettingsWriterInterface;
@@ -59,6 +60,22 @@ final class ContainerTest extends KernelTestCase
         self::assertInstanceOf(PsrLogAuditSink::class, $this->container()->get(AiGuardAuditSinkInterface::class));
         $this->boot(['runtime' => ['mode' => ['source' => 'env'], 'zone_modes' => ['source' => 'env'], 'sample_rate' => ['source' => 'env']]], ['runtime' => true]);
         self::assertInstanceOf(StaticConfigProvider::class, $this->container()->get(AiGuardConfigProviderInterface::class));
+    }
+
+    #[Test]
+    public function withSourceDbAndNothingStoredTheConfiguredModeApplies(): void
+    {
+        foreach (['enforce' => 403, 'off' => 200] as $configured => $status) {
+            $this->boot(['mode' => $configured, 'runtime' => ['mode' => ['source' => 'db']]], ['runtime' => true]);
+            $settings = $this->service(AiGuardConfigProviderInterface::class, AiGuardConfigProviderInterface::class);
+            self::assertInstanceOf(RuntimeSettingConfigProvider::class, $settings);
+            self::assertSame($configured, $settings->settings()->mode->value);
+            self::assertSame($status, $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9')->getStatusCode());
+        }
+        // a stored value wins over the configured one
+        $this->boot(['mode' => 'enforce', 'runtime' => ['mode' => ['source' => 'db']]], ['runtime' => true]);
+        $this->service(AiGuardSettingsWriterInterface::class, AiGuardSettingsWriterInterface::class)->write('mode', 'observe', new ActorRef('admin'));
+        self::assertSame(200, $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9')->getStatusCode());
     }
 
     #[Test]

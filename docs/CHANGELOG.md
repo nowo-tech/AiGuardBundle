@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- With `runtime.mode.source: db` and nothing stored, the configured `mode` applies.
 - **The appeal and the challenge form render every field** (REQ-TWIG-003): `appeal.html.twig` and `challenge.html.twig`
   loop over the children of the form instead of naming each one, so a field added by a form type extension of the
   host application appears (the bundle neither validates nor stores it). The widget of the challenge provider stays

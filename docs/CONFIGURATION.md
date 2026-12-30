@@ -529,7 +529,9 @@ Since 0.2 the bundle can read and write them through `nowo-tech/runtime-setting-
 `runtime.<setting>.source` to `db` or `db_then_env` (default `env`: the configured value only) and register the
 contract's bundle with a source (and a writer to change values from the pages). The contract memoises per request
 and checks its version token every `version_ttl` seconds, so a change reaches every worker within that time without a
-query per request. `on_error: fallback` (default) keeps the configured value when the source fails. `config_provider`
+query per request. `on_error: fallback` (default) keeps the configured value when the source fails. While nothing is
+stored for a key, `db_then_env` uses the configured value; `db` uses the default of the table above, except for `mode`,
+where the configured value applies. `config_provider`
 still replaces all of this. Without a writer the settings and zone mode pages are read-only (Q-AG2-10) and say how to
 change the values.
 

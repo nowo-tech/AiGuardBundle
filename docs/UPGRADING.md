@@ -24,8 +24,10 @@
 
 ## Unreleased
 
-Nothing to change, unless you override a template or register the message handler yourself:
+Nothing to change, unless you override a template, register the message handler yourself or read `mode` with source `db`:
 
+- **`runtime.mode.source: db`**: while no value is stored, the `mode` of your configuration applies. Check that it is the one
+  you want before you deploy. A stored value still wins.
 - **Your own `appeal.html.twig` or `challenge.html.twig`** in `templates/bundles/NowoAiGuardBundle/` keeps the old field by
   field form. It still works. To show the fields your form type extensions add, copy the loop over the children of the
   form from the bundle's file, and end the form with `{{ form_end(form) }}`

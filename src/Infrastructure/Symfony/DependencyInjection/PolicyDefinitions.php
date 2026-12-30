@@ -188,7 +188,9 @@ final class PolicyDefinitions
             $validator                 = $p . 'runtime_validator.' . $name;
             $container->setDefinition($validator, new Definition(AiGuardSettingValidator::class, [$kind, $zones, $min, $max]));
             $id = $p . 'runtime_setting.' . $name;
-            RuntimeSettingsConfiguration::registerDefinition($container, $id, $runtime, $type, $configured[$key], false, $validator, AiGuardSettings::DECLARED[$key][1]);
+            // `db` without a stored value uses the default: for the mode that is the configured one
+            $default = $key === 'mode' ? $configured[$key] : AiGuardSettings::DECLARED[$key][1];
+            RuntimeSettingsConfiguration::registerDefinition($container, $id, $runtime, $type, $configured[$key], false, $validator, $default);
             $definitions[$key] = new Reference($id);
         }
         $container->setParameter(RuntimeSettingsPass::PARAMETER, $database);
