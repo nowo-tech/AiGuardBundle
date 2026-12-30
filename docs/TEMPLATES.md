@@ -71,6 +71,10 @@ challenge provider. So a field that a form type extension of the host applicatio
 `AppealType` appears without an override. Keep the loop and the widget in a copy: without the hidden fields or the
 widget nobody can send the form.
 
+**The bundle neither validates nor stores a field you add.** It reads only its own fields: the constraints of yours are
+not checked, its value is not saved, and the appeal page shows it empty again after an error. So do not use one for
+a consent or a second check. If you need its value, read it from the request in your own listener.
+
 ## Overrides
 
 A file under `templates/bundles/NowoAiGuardBundle/` with the same path wins over the template of the bundle, always.

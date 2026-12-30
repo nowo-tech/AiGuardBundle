@@ -198,7 +198,10 @@ The message is dispatched on `kernel.terminate` of its own request, and handled 
 `RecordAiGuardDecisionHandler`, which its `#[AsMessageHandler]` attribute registers: you declare nothing. Without this
 option (`transport: terminate`, the default) no message exists and the decision is written after the response.
 
-Give the transport a retry strategy and a failure transport, so a database outage loses nothing:
+Give the transport a retry strategy and a failure transport, so a short database outage loses no decision. Both
+transports must live **outside the database that can fail** (the one with the tables of the bundle): a broker, or a
+Doctrine transport on a connection to another server, as `queue` here. The retries of this sample cover about an hour
+(10 s, 40 s, 160 s, 11 min, 43 min):
 
 ```yaml
 framework:
@@ -206,9 +209,9 @@ framework:
         failure_transport: failed
         transports:
             async:
-                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
-                retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2 }
-            failed: 'doctrine://default?queue_name=failed'
+                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'    # a broker
+                retry_strategy: { max_retries: 5, delay: 10000, multiplier: 4 }
+            failed: 'doctrine://queue?queue_name=failed'    # another server than the tables of the bundle
         routing:
             Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision: async
 ```
@@ -222,6 +225,9 @@ php bin/console messenger:failed:retry
 - **A failed write** is thrown again by the handler. The transport retries the message, and after `max_retries` moves it
   to the failure transport. Without a failure transport, Messenger drops it: the decision is missing from the pages,
   and the visitor's request is not affected.
+- **A transport that is down** when the request ends cannot take the message: the bundle logs the error, and that
+  decision is lost. The visitor's request is not affected either. The same goes for a transport in the database that
+  fails: neither the message nor the failed one can be stored.
 - **A malformed message** (edited, or from an incompatible version) fails at every retry and ends in the failure
   transport too. Remove it with `messenger:failed:remove`.
 - **A redelivery** never duplicates a stored row (idempotent insert by id); see

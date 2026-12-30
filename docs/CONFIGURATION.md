@@ -511,13 +511,15 @@ which normally are env-only. The owner of the bundle decided on 2026-12-30 that 
 a zone to `observe` during an incident must not need a deploy. The limits of the exception:
 
 - the default `source` is `env`: nobody changes them at runtime until you set another source or a `config_provider`;
-- a change from the pages needs `security.manage_roles`, is refused when the value changed since the form was shown, and is written
-  to the [audit trail](USAGE.md#audit-trail);
+- a change from the pages needs `security.manage_roles`, is refused when the value changed since the form was shown, and
+  is written to the [audit trail](USAGE.md#audit-trail);
 - `mode` is a ceiling: a zone never gets a stricter mode than the global one;
-- a stored value that is not a known mode or zone is refused, and a source that fails never turns the guard off: the
-  **configured** modes apply.
+- a stored value that is not a known mode or zone is refused. Then, and when the source fails, the **configured**
+  modes apply. So configure the strictest mode you want to fall back to: with `mode: observe` in the configuration
+  and `enforce` set at runtime, a source that fails means `observe`.
 
-To close the exception, keep `runtime.mode.source` and `runtime.zone_modes.source` at `env` (the default).
+To close the exception, keep `runtime.mode.source` and `runtime.zone_modes.source` at `env` (the default) and set no
+`config_provider`, because yours replaces both.
 
 Values are clamped. The provider is called on every classified request: it must answer from memory (cache what it
 reads; no query on the hot path). If it throws, the configured values apply to the request (modes included) and the

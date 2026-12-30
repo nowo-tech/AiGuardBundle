@@ -30,8 +30,11 @@ Nothing to change, unless you override a template or register the message handle
   field form. It still works. To show the fields your form type extensions add, copy the loop over the children of the
   form from the bundle's file, and end the form with `{{ form_end(form) }}`
   ([TEMPLATES.md](TEMPLATES.md#overrides)).
-- **A `messenger.message_handler` tag for `RecordAiGuardDecisionHandler`** in your services: remove it. The attribute of
-  the class registers the handler, and `php bin/console debug:messenger` must list it once.
+- **A `messenger.message_handler` tag for `RecordAiGuardDecisionHandler`** in your services: remove the tag **and keep
+  `autoconfigure: true`** on the definition, because Symfony reads the attribute of the class only then. Without both,
+  no handler exists and every message fails. A tag you leave there is harmless: the message is still handled once.
+  `php bin/console debug:messenger` lists the handler for each bus; with several buses it appears once per bus, as
+  before.
 
 ## To 0.3.0
 

@@ -9,6 +9,10 @@ use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecisionHandler;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\AiGuardBundle\Tests\Support\TestDatabase;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 use function substr_count;
@@ -56,9 +60,40 @@ final class MessengerTest extends KernelTestCase
     }
 
     #[Test]
+    public function aHostThatAlsoTagsTheHandlerStillHandlesAMessageOnce(): void
+    {
+        $this->boot([], ['messenger' => true, 'tagged_handler' => true]);
+        self::assertCount(1, $this->receive()->all(HandledStamp::class));
+        self::assertSame(1, $this->rows('ai_guard_decision'));
+        self::assertSame(1, TestDatabase::number($this->connection()->fetchOne('SELECT SUM(hits) FROM nowo_ai_guard_daily_stat')));
+    }
+
+    #[Test]
+    public function withTwoBusesTheHandlerIsListedOncePerBusAndHandlesAMessageOnce(): void
+    {
+        $this->boot([], ['messenger' => true, 'two_buses' => true]);
+        self::assertCount(1, $this->receive()->all(HandledStamp::class));
+        [$code, $display] = $this->command('debug:messenger');
+        self::assertSame(0, $code);
+        self::assertSame(2, substr_count($display, RecordAiGuardDecisionHandler::class), $display);
+    }
+
+    #[Test]
     public function withoutTheMessengerTransportThereIsNoHandler(): void
     {
         $this->boot([], [], schema: false);
         self::assertFalse($this->container()->has(RecordAiGuardDecisionHandler::class));
+    }
+
+    /**
+     * One blocked request, and its message through the bus as a worker receives it.
+     */
+    private function receive(): Envelope
+    {
+        $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9');
+        $sent = $this->service('messenger.transport.async', InMemoryTransport::class)->getSent();
+        self::assertCount(1, $sent);
+
+        return $this->service('messenger.default_bus', MessageBusInterface::class)->dispatch(new Envelope($sent[0]->getMessage(), [new ReceivedStamp('async')]));
     }
 }

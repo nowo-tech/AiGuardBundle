@@ -17,6 +17,7 @@ use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\BlockedResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\ChallengeResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ExtraFieldExtension;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\FixedChallengeProvider;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\TestKernel;
@@ -62,6 +63,12 @@ final class ChallengeFlowTest extends KernelTestCase
             self::assertLessThan($widget, strpos($html, 'name="' . $field . '"'), $field . ' comes before the widget');
         }
         self::assertLessThan(strpos($html, '<button type="submit"'), $widget, 'the widget comes before the button');
+        self::assertMatchesRegularExpression('~<label[^>]* for="host_note"[^>]*>Note &lt;b&gt;for us&lt;/b&gt;</label>~', $html, 'the label of the host is escaped');
+        self::assertStringNotContainsString(ExtraFieldExtension::LABEL, $html);
+        foreach (['zone', 'return'] as $hidden) {
+            self::assertMatchesRegularExpression('~<input type="hidden" id="' . $hidden . '"~', $html);
+            self::assertStringNotContainsString('for="' . $hidden . '"', $html, 'a hidden field has no label');
+        }
     }
 
     #[Test]

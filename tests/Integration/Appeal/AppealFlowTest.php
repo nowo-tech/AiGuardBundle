@@ -27,6 +27,7 @@ use Nowo\AiGuardBundle\Domain\Port\AppealStoreInterface;
 use Nowo\AiGuardBundle\Domain\Port\DecisionStoreInterface;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Event\AiGuardAccessCheckEvent;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Event\AiGuardEvents;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ExtraFieldExtension;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\AiGuardBundle\Tests\Support\AltchaSolver;
 use Nowo\AiGuardBundle\Tests\Support\RecordingActionLog;
@@ -448,6 +449,12 @@ final class AppealFlowTest extends KernelTestCase
             self::assertLessThan($widget, strpos($html, $name), $field . ' comes before the widget');
         }
         self::assertLessThan(strpos($html, 'data-testid="ai-guard-appeal-submit"'), $widget, 'the widget comes before the button');
+        self::assertMatchesRegularExpression('~<label[^>]* for="ai_guard_appeal_host_note"[^>]*>Note &lt;b&gt;for us&lt;/b&gt;</label>~', $html, 'the label of the host is escaped');
+        self::assertStringNotContainsString(ExtraFieldExtension::LABEL, $html);
+        foreach (['ai_guard_appeal_t', 'ai_guard_appeal_token'] as $hidden) {
+            self::assertMatchesRegularExpression('~<input type="hidden" id="' . $hidden . '"~', $html);
+            self::assertStringNotContainsString('for="' . $hidden . '"', $html, 'a hidden field has no label');
+        }
     }
 
     #[Test]

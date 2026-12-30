@@ -6,6 +6,7 @@ namespace Nowo\AiGuardBundle\Tests\Integration\Kernel;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision;
+use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecisionHandler;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Routing\AiGuardRouteLoader;
 use Nowo\AiGuardBundle\NowoAiGuardBundle;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\ExtraFieldExtension;
@@ -56,7 +57,8 @@ use function sys_get_temp_dir;
  * proof-of-work form bundle with a cheap `ai_guard` profile, zone `kb` and zone `other` opted in), appeals (`appeals`:
  * the proof-of-work form bundle and database allow entries), the admin pages (`ui`: Twig, UiKit, FormKit,
  * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`), a
- * host field in the public forms (`extra_form_field`).
+ * host field in the public forms (`extra_form_field`), a host definition that also tags the decision handler
+ * (`tagged_handler`) and a second message bus (`two_buses`).
  * Clock: MockClock at 2026-12-17 10:00 UTC.
  *
  * Host kinds (REQ-ARCH-001): `standard` = attribute mapping on the default entity manager; `ddd` = XML mapping on a
@@ -198,6 +200,9 @@ final class TestKernel extends Kernel
         if ($this->feature('extra_form_field')) {
             $container->register(ExtraFieldExtension::class, ExtraFieldExtension::class)->setAutoconfigured(true);
         }
+        if ($this->feature('tagged_handler')) {
+            $container->register(RecordAiGuardDecisionHandler::class, RecordAiGuardDecisionHandler::class)->setAutowired(true)->setAutoconfigured(true)->addTag('messenger.message_handler', ['handles' => RecordAiGuardDecision::class]);
+        }
         if ($this->feature('shared_ranges')) {
             // 0.3: the shared "Redis" of several pods: one directory, a separate adapter instance per kernel.
             $container->register('test.shared_ranges_pool', FilesystemAdapter::class)->setArguments(['ranges', 0, self::sharedPoolDirectory()])->setPublic(true);
@@ -232,7 +237,7 @@ final class TestKernel extends Kernel
             'assets'                => $this->forms() && !$this->feature('no_assets'),
             'csrf_protection'       => $this->feature('ui') && !$this->feature('no_csrf'),
             'session'               => $this->feature('ui') ? ['storage_factory_id' => 'session.storage.factory.mock_file'] : false,
-            'messenger'             => $this->feature('messenger') ? ['transports' => ['async' => 'in-memory://'], 'routing' => [RecordAiGuardDecision::class => 'async']] : false,
+            'messenger'             => $this->feature('messenger') ? ['transports' => ['async' => 'in-memory://'], 'routing' => [RecordAiGuardDecision::class => 'async']] + ($this->feature('two_buses') ? ['default_bus' => 'command.bus', 'buses' => ['command.bus' => [], 'event.bus' => []]] : []) : false,
         ]);
         $url = TestDatabase::url();
         $orm = ['entity_managers' => ['default' => ['connection' => 'default']]];
