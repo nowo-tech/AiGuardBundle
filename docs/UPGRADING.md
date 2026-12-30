@@ -24,14 +24,14 @@
 
 ## Unreleased
 
-Nothing to change, unless you override a template, register the message handler yourself or read settings at
-runtime:
+Nothing to change, unless you override a template, register the message handler yourself, read settings at runtime
+or set a retention from an environment variable:
 
 - **`runtime.<setting>.source: db`**: while no value is stored for a setting, the value of your configuration applies.
   Check before you deploy that `mode`, `retention.*`, `challenge.pass_ttl`, `decisions.*` and `appeals.*` hold the values
   you want. A stored value still wins.
-- **A retention out of its range** (stored, or from your `config_provider`) used to be replaced or clamped; now the purge
-  deletes nothing for that key, logs an error and exits with code 1. Fix the value to purge again.
+- **A retention out of its range** (stored, from an environment variable, or from your `config_provider`) used to be
+  replaced or clamped; now the purge deletes nothing for that key, logs an error and exits with code 1. Fix the value to purge again.
 - **A settings provider that fails** during `nowo:ai-guard:purge`: the purge used the configured retention; now it deletes
   nothing by retention, logs an error and exits with code 1. Run it again when the provider answers.
 - `Purger::purge()` also returns `skipped`, the list of retention settings it could not use (empty: all were used).

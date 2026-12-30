@@ -532,7 +532,7 @@ and checks its version token every `version_ttl` seconds, so a change reaches ev
 query per request. `on_error: fallback` (default) keeps the configured value when the source fails. While nothing is
 stored for a key, the configured value applies, with `db` as with `db_then_env`: in this bundle both behave the same.
 
-A retention (`retention.*`) deletes data, so it is stricter. When its value is invalid (not a number, out of range) or
+Each of the four `retention.*_days` settings deletes data, so it is stricter. When its value is invalid (not a number, out of range) or
 its source cannot be read, `nowo:ai-guard:purge` deletes nothing for that key, whatever `on_error` says. It logs an error
 with the key, runs the other retentions and exits with code 1 (`RETENTION_UNUSABLE`); the pages show the configured
 value. A `config_provider` that returns a number of days out of range has the same effect. When the whole provider fails

@@ -18,8 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - With `runtime.<setting>.source: db` and nothing stored, the configured value applies, for every setting.
-- A retention with an invalid value (stored, or returned by your `config_provider`) deletes nothing. The same applies
-  when it cannot be read, or when the whole settings provider fails. `nowo:ai-guard:purge` logs an error with the keys,
+- A retention with an invalid value (stored, from an environment variable, or returned by your `config_provider`)
+  deletes nothing. The same applies when it cannot be read, or when the whole settings provider fails. `nowo:ai-guard:purge` logs an error with the keys,
   runs the other retentions and exits with code 1 (`RETENTION_UNUSABLE`).
 - **The appeal and the challenge form render every field** (REQ-TWIG-003): `appeal.html.twig` and `challenge.html.twig`
   loop over the children of the form instead of naming each one, so a field added by a form type extension of the
