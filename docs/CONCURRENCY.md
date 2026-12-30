@@ -4,6 +4,8 @@
 
 - [Request path](#request-path)
 - [Decision writes (REQ-RUNTIME-003)](#decision-writes-req-runtime-003)
+- [Allow entries](#allow-entries)
+- [Zone modes and settings](#zone-modes-and-settings)
 - [Messenger redelivery](#messenger-redelivery)
 - [Catalog sync](#catalog-sync)
 - [Exit codes](#exit-codes)
