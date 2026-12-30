@@ -20,7 +20,6 @@ use Nowo\AiGuardBundle\Application\Purger;
 use Nowo\AiGuardBundle\Application\RequestClassifier;
 use Nowo\AiGuardBundle\Application\Sampler;
 use Nowo\AiGuardBundle\Bridge\Messenger\MessengerDecisionSink;
-use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecision;
 use Nowo\AiGuardBundle\Bridge\Messenger\RecordAiGuardDecisionHandler;
 use Nowo\AiGuardBundle\Domain\Exception\AiGuardException;
 use Nowo\AiGuardBundle\Domain\Model\AiGuardSettings;
@@ -436,8 +435,9 @@ final class ServiceDefinitions
         if ($config['decisions']['transport'] === 'messenger') {
             $container->setDefinition(MessengerDecisionSink::class, new Definition(MessengerDecisionSink::class, [new Reference(MessageBusInterface::class)]));
             $container->setAlias(DecisionSinkInterface::class, MessengerDecisionSink::class);
+            // The #[AsMessageHandler] attribute registers it (autoconfiguration); a tag here would register it twice.
             $container->setDefinition(RecordAiGuardDecisionHandler::class, (new Definition(RecordAiGuardDecisionHandler::class, [new Reference(DecisionStoreInterface::class)]))
-                ->addTag('messenger.message_handler', ['handles' => RecordAiGuardDecision::class]));
+                ->setAutoconfigured(true));
 
             return;
         }

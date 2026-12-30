@@ -24,6 +24,29 @@
 
 ## Unreleased
 
+Nothing to change, unless you override a template, register the message handler yourself, read settings at runtime
+or set a retention from an environment variable:
+
+- **`runtime.<setting>.source: db`**: while no value is stored for a setting, the value of your configuration applies.
+  Check before you deploy that `mode`, `retention.*`, `challenge.pass_ttl`, `decisions.*` and `appeals.*` hold the values
+  you want. A stored value still wins.
+- **A retention out of its range** (stored, from an environment variable, or from your `config_provider`) used to be
+  replaced or clamped; now the purge deletes nothing for that key, logs an error and exits with code 1. Fix the value to purge again.
+- **A settings provider that fails** during `nowo:ai-guard:purge`: the purge used the configured retention; now it deletes
+  nothing by retention, logs an error and exits with code 1. Run it again when the provider answers.
+- `Purger::purge()` also returns `skipped`, the list of retention settings it could not use (empty: all were used).
+- **Your own `appeal.html.twig` or `challenge.html.twig`** in `templates/bundles/NowoAiGuardBundle/` keeps the old field by
+  field form. It still works. To show the fields your form type extensions add, copy the loop over the children of the
+  form from the bundle's file, and end the form with `{{ form_end(form) }}`
+  ([TEMPLATES.md](TEMPLATES.md#overrides)).
+- **A `messenger.message_handler` tag for `RecordAiGuardDecisionHandler`** in your services: remove the tag **and keep
+  `autoconfigure: true`** on the definition, because Symfony reads the attribute of the class only then. Without both,
+  no handler exists and every message fails. A tag you leave on a definition with the bundle's own service id
+  (the class name) is harmless: the message is still handled once. A **second service of the class under another id**
+  is not: both run, and a decision stored without a row is counted twice. Remove that service.
+  `php bin/console debug:messenger` lists the handler for each bus; with several buses it appears once per bus, as
+  before.
+
 ## To 0.3.0
 
 From **0.2.1**:

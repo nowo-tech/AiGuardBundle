@@ -21,12 +21,14 @@
     <p>{{ 'ai_guard.challenge.detail'|trans({}, 'NowoAiGuardBundle') }}</p>
     {% if error %}<p role="alert" data-testid="ai-guard-challenge-error">{{ ('ai_guard.challenge.' ~ error)|trans({}, 'NowoAiGuardBundle') }}</p>{% endif %}
     {{ form_start(form) }}
-        {{ form_widget(form.zone) }}
-        {{ form_widget(form.return) }}
+        {# Every field of the form, also those a host's form type extension adds: never name a field here. #}
+        {% for child in form %}
+            {% if not child.rendered %}{{ form_row(child) }}{% endif %}
+        {% endfor %}
         {{ widget|raw }}
         <noscript><p>{{ 'ai_guard.challenge.noscript'|trans({}, 'NowoAiGuardBundle') }}</p></noscript>
         <button type="submit">{{ 'ai_guard.challenge.submit'|trans({}, 'NowoAiGuardBundle') }}</button>
-    {{ form_end(form, {render_rest: false}) }}
+    {{ form_end(form) }}
     {% if reference %}<p>{{ 'ai_guard.blocked.reference'|trans({}, 'NowoAiGuardBundle') }} <code>{{ reference }}</code> <code>{{ code }}</code></p>{% endif %}
     {% if appeal_url|default(null) %}<p><a href="{{ appeal_url }}" data-testid="ai-guard-appeal-link">{{ 'ai_guard.appeal.link'|trans({}, 'NowoAiGuardBundle') }}</a></p>{% endif %}
 </main>

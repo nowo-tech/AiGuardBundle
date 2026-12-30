@@ -238,21 +238,25 @@ final class GuardRequestTest extends TestCase
         $store  = new RecordingDecisionStore();
         $states = new InMemoryStateStore();
         $counts = (new Purger($store, $states, new StaticConfigProvider(new AiGuardSettings(decisionsRetentionDays: 30, aggregatesRetentionDays: 400)), new MockClock(Make::NOW), 7))->purge();
-        self::assertSame(['decisions' => 3, 'aggregates' => 2, 'catalog_states' => 0, 'allow_entries' => 0, 'appeals_expired' => 0, 'appeals' => 0, 'rdns_candidates' => 0, 'rdns_negatives' => 0], $counts);
+        self::assertSame(['decisions' => 3, 'aggregates' => 2, 'catalog_states' => 0, 'allow_entries' => 0, 'appeals_expired' => 0, 'appeals' => 0, 'rdns_candidates' => 0, 'rdns_negatives' => 0, 'skipped' => []], $counts);
         self::assertSame(['decisions<2026-11-17', 'aggregates<2025-11-12'], $store->purges);
         self::assertSame(7, $states->trimmedTo);
     }
 
     #[Test]
-    public function aFailingSettingsProviderPurgesWithTheConfiguredRetention(): void
+    public function aFailingSettingsProviderDeletesNothingByRetention(): void
     {
         $store   = new RecordingDecisionStore();
         $logger  = new RecordingLogger();
+        $states  = new InMemoryStateStore();
         $entries = new InMemoryAllowEntries();
-        $counts  = (new Purger($store, new InMemoryStateStore(), new ThrowingConfigProvider(), new MockClock(Make::NOW), 7, $entries, new AiGuardSettings(decisionsRetentionDays: 10, aggregatesRetentionDays: 20), $logger))->purge();
+        $counts  = (new Purger($store, $states, new ThrowingConfigProvider(), new MockClock(Make::NOW), 7, $entries, new AiGuardSettings(decisionsRetentionDays: 10, aggregatesRetentionDays: 20), $logger))->purge();
         self::assertSame(0, $counts['allow_entries']);
-        self::assertSame(['decisions<2026-12-07', 'aggregates<2026-11-27'], $store->purges);
-        self::assertContains('error: AI guard settings unavailable; purging with the configured retention.', $logger->lines);
+        self::assertSame([], $store->purges, 'a longer stored retention may exist');
+        self::assertSame(['retention.decisions_days', 'retention.aggregates_days', 'retention.allow_entries_days', 'retention.appeals_days'], $counts['skipped']);
+        self::assertSame(7, $states->trimmedTo, 'what no retention setting decides still runs');
+        self::assertContains('error: AI guard settings unavailable; the retention is unknown.', $logger->lines);
+        self::assertContains('error: AI guard retention not usable; nothing is deleted for these settings until they are fixed.', $logger->lines);
     }
 
     /**

@@ -17,6 +17,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
+use function in_array;
 use function sprintf;
 
 /**
@@ -26,12 +27,16 @@ use function sprintf;
  * `retention.appeals_days` (default 90, 0.2 S4: open ones are closed as expired with their message and contact
  * cleared, resolved ones are deleted), reverse-DNS candidates older than `rdns.candidate_ttl` and expired negative
  * hashes (0.2.1; every row of both while `rdns.enabled` is off). Chunked deletes. When
- * the settings provider fails, the configured values apply (settings that delete data fail closed).
+ * a retention is invalid or unknown ({@see AiGuardSettings::$refusedRetention}) nothing is deleted for it and the others
+ * still run; when the settings provider fails, every retention is unknown (REQ-RUNTIME-004 rule 9).
  */
 final readonly class Purger
 {
     /** Seconds past the longest negative TTL (one day): a cut-off that deletes every row. */
     private const PAST_EVERY_ROW = 2 * 86_400;
+
+    /** Every retention setting: all unknown when the settings provider fails. */
+    private const RETENTIONS = ['retention.decisions_days', 'retention.aggregates_days', 'retention.allow_entries_days', 'retention.appeals_days'];
 
     /**
      * Creates the purger.
@@ -55,26 +60,32 @@ final readonly class Purger
     }
 
     /**
-     * Deletes what is past retention; returns the counts by kind.
+     * Deletes what is past retention; returns the counts by kind and the retention settings it skipped.
      *
-     * @return array{decisions: int, aggregates: int, catalog_states: int, allow_entries: int, appeals_expired: int, appeals: int, rdns_candidates: int, rdns_negatives: int}
+     * @return array{decisions: int, aggregates: int, catalog_states: int, allow_entries: int, appeals_expired: int, appeals: int, rdns_candidates: int, rdns_negatives: int, skipped: list<string>}
      */
     public function purge(): array
     {
         try {
             $settings = $this->config->settings();
+            $kept     = $settings->refusedRetention;
         } catch (Throwable $exception) {
-            $this->logger->error('AI guard settings unavailable; purging with the configured retention.', ['exception' => $exception::class]);
+            $this->logger->error('AI guard settings unavailable; the retention is unknown.', ['exception' => $exception::class]);
             $settings = $this->fallback;
+            $kept     = self::RETENTIONS;
+        }
+        if ($kept !== []) {
+            $this->logger->error('AI guard retention not usable; nothing is deleted for these settings until they are fixed.', ['settings' => $kept]);
         }
         $now    = $this->clock->now();
         $counts = [
-            'decisions'      => $this->decisions->purgeDecisions($now->modify(sprintf('-%d days', $settings->decisionsRetentionDays))),
-            'aggregates'     => $this->decisions->purgeAggregates($now->modify(sprintf('-%d days', $settings->aggregatesRetentionDays))),
+            'decisions'      => in_array('retention.decisions_days', $kept, true) ? 0 : $this->decisions->purgeDecisions($now->modify(sprintf('-%d days', $settings->decisionsRetentionDays))),
+            'aggregates'     => in_array('retention.aggregates_days', $kept, true) ? 0 : $this->decisions->purgeAggregates($now->modify(sprintf('-%d days', $settings->aggregatesRetentionDays))),
             'catalog_states' => $this->states->trim($this->keepStates),
-            'allow_entries'  => $this->allowEntries?->purge($now->modify(sprintf('-%d days', $settings->allowEntriesRetentionDays))) ?? 0,
+            'allow_entries'  => in_array('retention.allow_entries_days', $kept, true) ? 0 : ($this->allowEntries?->purge($now->modify(sprintf('-%d days', $settings->allowEntriesRetentionDays))) ?? 0),
         ];
-        $appeals = $this->appeals?->purge($now->modify(sprintf('-%d days', $settings->appealsRetentionDays)), $now) ?? ['expired' => 0, 'deleted' => 0];
+        $appeals = in_array('retention.appeals_days', $kept, true) ? null : $this->appeals?->purge($now->modify(sprintf('-%d days', $settings->appealsRetentionDays)), $now);
+        $appeals ??= ['expired' => 0, 'deleted' => 0];
         // Last, so the other retention runs whatever happens here (audit ZNW-v-L1). With rdns off every candidate and
         // negative goes (the cut-offs lie past any row): no raw address outlives the feature (audit ZNW-L3).
         $rdns = $this->rdns?->purge(
@@ -87,6 +98,7 @@ final readonly class Purger
             'appeals'         => $appeals['deleted'],
             'rdns_candidates' => $rdns['candidates'],
             'rdns_negatives'  => $rdns['negatives'],
+            'skipped'         => $kept,
         ];
     }
 }

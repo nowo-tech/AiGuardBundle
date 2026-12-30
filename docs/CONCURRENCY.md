@@ -82,7 +82,7 @@ on one pool.
 | Code | Meaning |
 | --- | --- |
 | 0 | done |
-| 1 | a source failed, a store is unreadable, or the catalog is degraded (`catalog:status`) |
+| 1 | a source failed, a store is unreadable, the catalog is degraded (`catalog:status`), or the purge skipped a retention it could not use (`RETENTION_UNUSABLE`) |
 | 2 | invalid input (unknown source, unreadable file) |
 | 75 | CONFLICT_001: a write unit gave up after its replays; retry later |
 

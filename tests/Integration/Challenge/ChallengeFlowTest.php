@@ -17,6 +17,7 @@ use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\AiGuardListener;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\BlockedResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\ChallengeResponseFactory;
 use Nowo\AiGuardBundle\Infrastructure\Symfony\Http\RequestFactsFactory;
+use Nowo\AiGuardBundle\Tests\Fixtures\Host\ExtraFieldExtension;
 use Nowo\AiGuardBundle\Tests\Fixtures\Host\FixedChallengeProvider;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\AiGuardBundle\Tests\Integration\Kernel\TestKernel;
@@ -34,6 +35,8 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Throwable;
 
 use function str_repeat;
+use function strpos;
+use function substr_count;
 
 /**
  * The challenge action through a real kernel with the proof-of-work form bundle (0.2 S3): interstitial, verify
@@ -47,6 +50,26 @@ final class ChallengeFlowTest extends KernelTestCase
     private const GPTBOT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.3; +https://openai.com/gptbot';
 
     private const IP = '198.51.100.20';
+
+    #[Test]
+    public function aFieldTheHostAddsIsInTheFormAndEveryFieldAppearsOnce(): void
+    {
+        $this->boot([], ['challenge' => true, 'extra_form_field' => true]);
+        $html   = (string) $this->send('GET', '/kb/intro')->getContent();
+        $widget = strpos($html, '<altcha-widget');
+        self::assertIsInt($widget);
+        foreach (['zone', 'return', 'host_note'] as $field) {
+            self::assertSame(1, substr_count($html, 'name="' . $field . '"'), $field);
+            self::assertLessThan($widget, strpos($html, 'name="' . $field . '"'), $field . ' comes before the widget');
+        }
+        self::assertLessThan(strpos($html, '<button type="submit"'), $widget, 'the widget comes before the button');
+        self::assertMatchesRegularExpression('~<label[^>]* for="host_note"[^>]*>Note &lt;b&gt;for us&lt;/b&gt;</label>~', $html, 'the label of the host is escaped');
+        self::assertStringNotContainsString(ExtraFieldExtension::LABEL, $html);
+        foreach (['zone', 'return'] as $hidden) {
+            self::assertMatchesRegularExpression('~<input type="hidden" id="' . $hidden . '"~', $html);
+            self::assertStringNotContainsString('for="' . $hidden . '"', $html, 'a hidden field has no label');
+        }
+    }
 
     #[Test]
     public function aBrowserSolvesTheChallengeAndPassesWithItsCookie(): void

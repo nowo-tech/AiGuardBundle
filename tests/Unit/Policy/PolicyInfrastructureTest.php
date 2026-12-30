@@ -25,16 +25,20 @@ use Nowo\AiGuardBundle\Tests\Support\InMemoryAllowEntries;
 use Nowo\AiGuardBundle\Tests\Support\Make;
 use Nowo\RuntimeSettingContract\Contract\Exception\InvalidRuntimeSettingValue;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingDefinition;
+use Nowo\RuntimeSettingContract\Contract\RuntimeSettingId;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingRegistry;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingSource;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingType;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingUpdater;
 use Nowo\RuntimeSettingContract\Contract\RuntimeValueFingerprinter;
+use Nowo\RuntimeSettingContract\Contract\RuntimeValueSourceInterface;
+use Nowo\RuntimeSettingContract\Contract\StoredRuntimeValue;
 use Nowo\RuntimeSettingContract\Contract\Validator\Unbounded;
 use Nowo\RuntimeSettingContract\InMemory\InMemoryRuntimeSettingStore;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -278,6 +282,30 @@ final class PolicyInfrastructureTest extends TestCase
         self::assertSame('user:admin', RuntimeSettingSettingsWriter::actor(new ActorRef('admin')));
         self::assertSame('cli:root', RuntimeSettingSettingsWriter::actor(new ActorRef('cli:root')));
         self::assertSame('user:Jane_Doe', RuntimeSettingSettingsWriter::actor(new ActorRef('Jane|Doe')));
+    }
+
+    #[Test]
+    public function aRetentionThatCannotBeReadIsRefusedAndTheOthersAreUsed(): void
+    {
+        $source = new class implements RuntimeValueSourceInterface {
+            public function namespaceVersion(string $namespace): string
+            {
+                return '1';
+            }
+
+            public function read(RuntimeSettingId $id): StoredRuntimeValue
+            {
+                return $id->toString() === 'ai_guard.retention.decisions_days' ? throw new RuntimeException('down') : new StoredRuntimeValue('50');
+            }
+        };
+        $definitions = [];
+        foreach (['retention.decisions_days', 'retention.aggregates_days'] as $key) {
+            $definitions[$key] = new RuntimeSettingDefinition('ai_guard.' . $key, RuntimeSettingType::Int, RuntimeSettingSource::Db, validator: new AiGuardSettingValidator(AiGuardSettingValidator::DAYS), configured: 20, default: 20);
+        }
+        $settings = (new RuntimeSettingConfigProvider(new RuntimeSettingResolver($source, null, new MockClock(Make::NOW, 'UTC'), 0), $definitions, new AiGuardSettings(decisionsRetentionDays: 20)))->settings();
+        self::assertSame(['retention.decisions_days'], $settings->refusedRetention);
+        self::assertSame(20, $settings->decisionsRetentionDays);
+        self::assertSame(50, $settings->aggregatesRetentionDays);
     }
 
     #[Test]
