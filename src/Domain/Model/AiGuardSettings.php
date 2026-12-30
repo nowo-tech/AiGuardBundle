@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\AiGuardBundle\Domain\Model;
 
+use function array_unique;
+use function array_values;
 use function is_finite;
 use function json_encode;
 use function ksort;
@@ -57,6 +59,9 @@ final readonly class AiGuardSettings
 
     public int $appealsRetentionDays;
 
+    /** @var list<string> retention keys whose value is invalid or unknown: the purge deletes nothing for them */
+    public array $refusedRetention;
+
     /**
      * @param Mode $mode global ceiling: no zone does more than this
      * @param array<string, Mode> $zoneModes per-zone mode overriding the configured one (still under the ceiling)
@@ -66,6 +71,8 @@ final readonly class AiGuardSettings
      * @param int $appealsAllowDays expiry in days of an allow entry created by an approval (1…365; the allowlist's
      *                              `max_days` caps it too)
      * @param int $appealsRetentionDays days appeals are kept (1…365)
+     * @param list<string> $refusedRetention retention keys (`retention.*`) whose value could not be used; a number of
+     *                                       days out of its range adds its key here
      */
     public function __construct(
         public Mode $mode = Mode::Observe,
@@ -79,6 +86,7 @@ final readonly class AiGuardSettings
         public bool $appealsCollectContact = false,
         int $appealsAllowDays = 30,
         int $appealsRetentionDays = 90,
+        array $refusedRetention = [],
     ) {
         $this->sampleRate                = self::rate($sampleRate);
         $this->eventSampleRate           = self::rate($eventSampleRate);
@@ -88,6 +96,17 @@ final readonly class AiGuardSettings
         $this->challengePassTtl          = max(self::MIN_PASS_TTL, min(self::MAX_PASS_TTL, $challengePassTtl));
         $this->appealsAllowDays          = max(1, min(365, $appealsAllowDays));
         $this->appealsRetentionDays      = max(1, min(365, $appealsRetentionDays));
+        foreach ([
+            'retention.decisions_days'     => [$decisionsRetentionDays, $this->decisionsRetentionDays],
+            'retention.aggregates_days'    => [$aggregatesRetentionDays, $this->aggregatesRetentionDays],
+            'retention.allow_entries_days' => [$allowEntriesRetentionDays, $this->allowEntriesRetentionDays],
+            'retention.appeals_days'       => [$appealsRetentionDays, $this->appealsRetentionDays],
+        ] as $key => [$given, $clamped]) {
+            if ($given !== $clamped) {
+                $refusedRetention[] = $key;
+            }
+        }
+        $this->refusedRetention = array_values(array_unique($refusedRetention));
     }
 
     /**

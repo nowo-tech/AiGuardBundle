@@ -69,6 +69,15 @@ final class MessengerTest extends KernelTestCase
     }
 
     #[Test]
+    public function aSecondServiceOfTheClassUnderAnotherIdHandlesTheMessageToo(): void
+    {
+        // docs/UPGRADING.md: a host removes such a service, because a decision without a row counts twice
+        $this->boot([], ['messenger' => true, 'second_handler' => true]);
+        self::assertCount(2, $this->receive('Mozilla/5.0')->all(HandledStamp::class));
+        self::assertSame(2, TestDatabase::number($this->connection()->fetchOne('SELECT SUM(hits) FROM nowo_ai_guard_daily_stat')));
+    }
+
+    #[Test]
     public function withTwoBusesTheHandlerIsListedOncePerBusAndHandlesAMessageOnce(): void
     {
         $this->boot([], ['messenger' => true, 'two_buses' => true]);
@@ -86,11 +95,11 @@ final class MessengerTest extends KernelTestCase
     }
 
     /**
-     * One blocked request, and its message through the bus as a worker receives it.
+     * One request (blocked by default), and its message through the bus as a worker receives it.
      */
-    private function receive(): Envelope
+    private function receive(string $userAgent = 'GPTBot/1.3'): Envelope
     {
-        $this->request('/kb/a', 'GPTBot/1.3', '203.0.113.9');
+        $this->request('/kb/a', $userAgent, '203.0.113.9');
         $sent = $this->service('messenger.transport.async', InMemoryTransport::class)->getSent();
         self::assertCount(1, $sent);
 

@@ -24,17 +24,23 @@
 
 ## Unreleased
 
-Nothing to change, unless you override a template, register the message handler yourself or read `mode` with source `db`:
+Nothing to change, unless you override a template, register the message handler yourself or read settings at
+runtime:
 
-- **`runtime.mode.source: db`**: while no value is stored, the `mode` of your configuration applies. Check that it is the one
-  you want before you deploy. A stored value still wins.
+- **`runtime.<setting>.source: db`**: while no value is stored for a setting, the value of your configuration applies.
+  Check before you deploy that `mode`, `retention.*`, `challenge.pass_ttl`, `decisions.*` and `appeals.*` hold the values
+  you want. A stored value still wins.
+- **A retention out of its range** (stored, or from your `config_provider`) used to be replaced or clamped; now the purge
+  deletes nothing for that key and logs an error. Fix the value to purge again.
 - **Your own `appeal.html.twig` or `challenge.html.twig`** in `templates/bundles/NowoAiGuardBundle/` keeps the old field by
   field form. It still works. To show the fields your form type extensions add, copy the loop over the children of the
   form from the bundle's file, and end the form with `{{ form_end(form) }}`
   ([TEMPLATES.md](TEMPLATES.md#overrides)).
 - **A `messenger.message_handler` tag for `RecordAiGuardDecisionHandler`** in your services: remove the tag **and keep
   `autoconfigure: true`** on the definition, because Symfony reads the attribute of the class only then. Without both,
-  no handler exists and every message fails. A tag you leave there is harmless: the message is still handled once.
+  no handler exists and every message fails. A tag you leave on a definition with the bundle's own service id
+  (the class name) is harmless: the message is still handled once. A **second service of the class under another id**
+  is not: both run, and a decision stored without a row is counted twice. Remove that service.
   `php bin/console debug:messenger` lists the handler for each bus; with several buses it appears once per bus, as
   before.
 

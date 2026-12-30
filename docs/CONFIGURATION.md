@@ -514,9 +514,9 @@ a zone to `observe` during an incident must not need a deploy. The limits of the
 - a change from the pages needs `security.manage_roles`, is refused when the value changed since the form was shown, and
   is written to the [audit trail](USAGE.md#audit-trail);
 - `mode` is a ceiling: a zone never gets a stricter mode than the global one;
-- a stored value that is not a known mode or zone is refused. Then, and when the source fails, the **configured**
-  modes apply. So configure the strictest mode you want to fall back to: with `mode: observe` in the configuration
-  and `enforce` set at runtime, a source that fails means `observe`.
+- a stored value that is not a known mode or zone is refused. Then, while nothing is stored, and when the
+  source fails, the **configured** modes apply. So configure the strictest mode you want to fall back to: with
+  `mode: observe` in the configuration and `enforce` set at runtime, a source that fails means `observe`.
 
 To close the exception, keep `runtime.mode.source` and `runtime.zone_modes.source` at `env` (the default) and set no
 `config_provider`, because yours replaces both.
@@ -530,10 +530,15 @@ Since 0.2 the bundle can read and write them through `nowo-tech/runtime-setting-
 contract's bundle with a source (and a writer to change values from the pages). The contract memoises per request
 and checks its version token every `version_ttl` seconds, so a change reaches every worker within that time without a
 query per request. `on_error: fallback` (default) keeps the configured value when the source fails. While nothing is
-stored for a key, `db_then_env` uses the configured value; `db` uses the default of the table above, except for `mode`,
-where the configured value applies. `config_provider`
-still replaces all of this. Without a writer the settings and zone mode pages are read-only (Q-AG2-10) and say how to
-change the values.
+stored for a key, the configured value applies, with `db` as with `db_then_env`: in this bundle both behave the same.
+
+A retention (`retention.*`) deletes data, so it is stricter. When its value is invalid (not a number, out of range) or
+its source cannot be read, `nowo:ai-guard:purge` deletes nothing for that key, whatever `on_error` says. It logs an error
+with the key and runs the other retentions; the pages show the configured value. A `config_provider` that returns a
+number of days out of range has the same effect.
+
+`config_provider` still replaces all of this. Without a writer the settings and zone mode pages are read-only (Q-AG2-10)
+and say how to change the values.
 
 ## Host ports
 

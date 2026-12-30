@@ -58,7 +58,7 @@ use function sys_get_temp_dir;
  * the proof-of-work form bundle and database allow entries), the admin pages (`ui`: Twig, UiKit, FormKit,
  * forms, CSRF and, unless `no_security`, SecurityBundle with HTTP basic users `admin` / `viewer`, password `pw`), a
  * host field in the public forms (`extra_form_field`), a host definition that also tags the decision handler
- * (`tagged_handler`) and a second message bus (`two_buses`).
+ * (`tagged_handler`), a second service of its class under another id (`second_handler`) and a second message bus (`two_buses`).
  * Clock: MockClock at 2026-12-17 10:00 UTC.
  *
  * Host kinds (REQ-ARCH-001): `standard` = attribute mapping on the default entity manager; `ddd` = XML mapping on a
@@ -202,6 +202,9 @@ final class TestKernel extends Kernel
         }
         if ($this->feature('tagged_handler')) {
             $container->register(RecordAiGuardDecisionHandler::class, RecordAiGuardDecisionHandler::class)->setAutowired(true)->setAutoconfigured(true)->addTag('messenger.message_handler', ['handles' => RecordAiGuardDecision::class]);
+        }
+        if ($this->feature('second_handler')) {
+            $container->register('test.second_handler', RecordAiGuardDecisionHandler::class)->setAutowired(true)->setAutoconfigured(true);
         }
         if ($this->feature('shared_ranges')) {
             // 0.3: the shared "Redis" of several pods: one directory, a separate adapter instance per kernel.

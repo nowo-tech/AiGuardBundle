@@ -8,6 +8,7 @@ use JsonException;
 use Nowo\AiGuardBundle\Domain\Model\AiGuardSettings;
 use Nowo\AiGuardBundle\Domain\Model\Mode;
 use Nowo\AiGuardBundle\Domain\Port\AiGuardConfigProviderInterface;
+use Nowo\RuntimeSettingContract\Contract\Exception\RuntimeSettingExceptionInterface;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingDefinition;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
 
@@ -41,21 +42,42 @@ final readonly class RuntimeSettingConfigProvider implements AiGuardConfigProvid
      */
     public function settings(): AiGuardSettings
     {
-        $c = $this->configured;
+        $c       = $this->configured;
+        $refused = [];
 
         return new AiGuardSettings(
             Mode::tryFrom($this->string('mode') ?? '') ?? $c->mode,
             $this->zoneModes() ?? $c->zoneModes,
             $this->float('decisions.sample_rate') ?? $c->sampleRate,
             $this->float('decisions.event_sample_rate') ?? $c->eventSampleRate,
-            $this->int('retention.decisions_days') ?? $c->decisionsRetentionDays,
-            $this->int('retention.aggregates_days') ?? $c->aggregatesRetentionDays,
-            $this->int('retention.allow_entries_days') ?? $c->allowEntriesRetentionDays,
+            $this->retention('retention.decisions_days', $c->decisionsRetentionDays, $refused),
+            $this->retention('retention.aggregates_days', $c->aggregatesRetentionDays, $refused),
+            $this->retention('retention.allow_entries_days', $c->allowEntriesRetentionDays, $refused),
             $this->int('challenge.pass_ttl') ?? $c->challengePassTtl,
             $this->bool('appeals.collect_contact') ?? $c->appealsCollectContact,
             $this->int('appeals.allow_days') ?? $c->appealsAllowDays,
-            $this->int('retention.appeals_days') ?? $c->appealsRetentionDays,
+            $this->retention('retention.appeals_days', $c->appealsRetentionDays, $refused),
+            $refused,
         );
+    }
+
+    /**
+     * A retention in days. A value that is invalid or cannot be read is reported in `$refused`: the configured one is
+     * shown, and the purge deletes nothing for that key.
+     *
+     * @param list<string> $refused
+     *
+     * @param-out list<string> $refused
+     */
+    private function retention(string $key, int $configured, array &$refused): int
+    {
+        try {
+            return $this->int($key) ?? $configured;
+        } catch (RuntimeSettingExceptionInterface) {
+            $refused[] = $key;
+
+            return $configured;
+        }
     }
 
     /**

@@ -173,6 +173,8 @@ final class ModelTest extends TestCase
         self::assertSame(0.0, $settings->eventSampleRate);
         self::assertSame(1, $settings->decisionsRetentionDays);
         self::assertSame(3650, $settings->aggregatesRetentionDays);
+        self::assertSame(['retention.decisions_days', 'retention.aggregates_days'], $settings->refusedRetention, 'out of range: the purge deletes nothing');
+        self::assertSame([], (new AiGuardSettings())->refusedRetention);
         self::assertSame(Mode::Observe, $settings->modeOf('kb', Mode::Off));
         self::assertSame(Mode::Off, $settings->modeOf('app', Mode::Enforce));
         self::assertSame(Mode::Observe, $settings->modeOf('other', Mode::Enforce));

@@ -188,9 +188,12 @@ final class PolicyDefinitions
             $validator                 = $p . 'runtime_validator.' . $name;
             $container->setDefinition($validator, new Definition(AiGuardSettingValidator::class, [$kind, $zones, $min, $max]));
             $id = $p . 'runtime_setting.' . $name;
-            // `db` without a stored value uses the default: for the mode that is the configured one
-            $default = $key === 'mode' ? $configured[$key] : AiGuardSettings::DECLARED[$key][1];
-            RuntimeSettingsConfiguration::registerDefinition($container, $id, $runtime, $type, $configured[$key], false, $validator, $default);
+            if (str_starts_with($key, 'retention.')) {
+                // a retention that cannot be used must reach the purge, which then deletes nothing for that key
+                $runtime['on_error'] = 'fail_closed';
+            }
+            // the configured value is the default too, so `db` without a stored value uses it
+            RuntimeSettingsConfiguration::registerDefinition($container, $id, $runtime, $type, $configured[$key], false, $validator, $configured[$key]);
             $definitions[$key] = new Reference($id);
         }
         $container->setParameter(RuntimeSettingsPass::PARAMETER, $database);
